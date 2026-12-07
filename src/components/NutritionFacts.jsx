@@ -19,7 +19,7 @@ export default function NutritionFacts({ product }) {
   const [portionMode, setPortionMode] = useState('1'); // '1' | 'pack' | 'custom'
   const [customMultiplier, setCustomMultiplier] = useState(1);
 
-  const { nutrition, ingredients = [], betterSwaps = [], novaGroup, trafficLight } = product;
+  const { nutrition = {}, nutrients_per_100g, ingredients = [], betterSwaps = [], novaGroup, trafficLight } = product;
 
   // Determine active multiplier
   const multiplier = portionMode === '1' 
@@ -28,81 +28,108 @@ export default function NutritionFacts({ product }) {
     ? (product.servingsPerPack || 2) 
     : customMultiplier;
 
-  const parseNum = (valStr) => {
-    if (!valStr) return 0;
-    return parseFloat(valStr);
+  const parseNum = (val) => {
+    if (val === null || val === undefined || val === '' || val === 'N/A') return null;
+    const n = typeof val === 'number' ? val : parseFloat(val);
+    return Number.isFinite(n) ? n : null;
   };
 
-  // Dynamically recalculated nutrients based on portion multiplier
-  const currentCalories = Math.round(nutrition.calories * multiplier);
-  const currentProtein = (parseNum(nutrition.protein) * multiplier).toFixed(1);
-  const currentCarbs = (parseNum(nutrition.carbs) * multiplier).toFixed(1);
-  const currentFiber = (parseNum(nutrition.dietaryFiber) * multiplier).toFixed(1);
-  const currentSugars = (parseNum(nutrition.sugars) * multiplier).toFixed(1);
-  const currentFat = (parseNum(nutrition.totalFat) * multiplier).toFixed(1);
-  const currentSatFat = (parseNum(nutrition.saturatedFat) * multiplier).toFixed(1);
-  const currentSodium = Math.round(parseNum(nutrition.sodium) * multiplier);
+  const has100g = Boolean(nutrients_per_100g);
+  const rawCalories = has100g ? parseNum(nutrients_per_100g.calories_kcal) : parseNum(nutrition.calories);
+  const rawProtein = has100g ? parseNum(nutrients_per_100g.protein_g) : parseNum(nutrition.protein);
+  const rawCarbs = has100g ? parseNum(nutrients_per_100g.carbs_g) : parseNum(nutrition.carbs);
+  const rawFiber = has100g ? parseNum(nutrients_per_100g.fiber_g) : parseNum(nutrition.dietaryFiber);
+  const rawSugars = has100g ? parseNum(nutrients_per_100g.sugar_g) : parseNum(nutrition.sugars);
+  const rawFat = has100g ? parseNum(nutrients_per_100g.fat_g) : parseNum(nutrition.totalFat);
+  const rawSatFat = has100g ? parseNum(nutrients_per_100g.saturated_fat_g) : parseNum(nutrition.saturatedFat);
+  const rawSalt = has100g ? parseNum(nutrients_per_100g.salt_g) : null;
+  const rawSodium = !has100g ? parseNum(nutrition.sodium) : null;
+
+  const scaled = (val, decimals = 1) => (val == null ? null : Number((val * multiplier).toFixed(decimals)));
+
+  const currentCalories = rawCalories != null ? Math.round(rawCalories * multiplier) : null;
+  const currentProtein = scaled(rawProtein, 1);
+  const currentCarbs = scaled(rawCarbs, 1);
+  const currentFiber = scaled(rawFiber, 1);
+  const currentSugars = scaled(rawSugars, 1);
+  const currentFat = scaled(rawFat, 1);
+  const currentSatFat = scaled(rawSatFat, 1);
+  const currentSalt = scaled(rawSalt, 2);
+  const currentSodium = rawSodium != null ? Math.round(rawSodium * multiplier) : null;
 
   // Macro calorie contributions (approx: 4kcal/g for protein & carb, 9kcal/g for fat)
-  const proteinKcal = parseNum(currentProtein) * 4;
-  const carbKcal = parseNum(currentCarbs) * 4;
-  const fatKcal = parseNum(currentFat) * 9;
+  const proteinKcal = (currentProtein ?? 0) * 4;
+  const carbKcal = (currentCarbs ?? 0) * 4;
+  const fatKcal = (currentFat ?? 0) * 9;
+  const hasMacros = currentProtein != null || currentCarbs != null || currentFat != null;
   const totalMacroKcal = Math.max(1, proteinKcal + carbKcal + fatKcal);
 
-  const proteinPct = Math.round((proteinKcal / totalMacroKcal) * 100);
-  const carbPct = Math.round((carbKcal / totalMacroKcal) * 100);
-  const fatPct = Math.round((fatKcal / totalMacroKcal) * 100);
+  const proteinPct = currentProtein != null && proteinKcal + carbKcal + fatKcal > 0 ? Math.round((proteinKcal / totalMacroKcal) * 100) : null;
+  const carbPct = currentCarbs != null && proteinKcal + carbKcal + fatKcal > 0 ? Math.round((carbKcal / totalMacroKcal) * 100) : null;
+  const fatPct = currentFat != null && proteinKcal + carbKcal + fatKcal > 0 ? Math.round((fatKcal / totalMacroKcal) * 100) : null;
+
+  const dvText = (val, refDaily, fallbackDaily) => {
+    if (val == null) return 'N/A';
+    if (fallbackDaily != null) return `${Math.round(fallbackDaily * multiplier)}% DV`;
+    return `${Math.round((val / refDaily) * 100)}% DV`;
+  };
 
   const macroItems = [
     { 
       label: 'Calories / Energy', 
-      value: `${currentCalories} kcal`, 
-      daily: `${Math.round(((nutrition.caloriesDaily || 10) * multiplier))}% DV`, 
-      warn: currentCalories > 350 
+      value: currentCalories != null ? `${currentCalories} kcal` : 'N/A', 
+      daily: dvText(currentCalories, 2000, nutrition.caloriesDaily), 
+      warn: currentCalories != null && currentCalories > 350 
     },
     { 
       label: 'Protein', 
-      value: `${currentProtein}g`, 
-      daily: `${Math.round(((nutrition.proteinDaily || 12) * multiplier))}% DV`, 
+      value: currentProtein != null ? `${currentProtein.toFixed(1)}g` : 'N/A', 
+      daily: dvText(currentProtein, 50, nutrition.proteinDaily), 
       warn: false, 
-      positive: parseNum(currentProtein) >= 10 
+      positive: currentProtein != null && currentProtein >= 10 
     },
     { 
       label: 'Total Carbohydrates', 
-      value: `${currentCarbs}g`, 
-      daily: `${Math.round(((nutrition.carbsDaily || 8) * multiplier))}% DV`, 
+      value: currentCarbs != null ? `${currentCarbs.toFixed(1)}g` : 'N/A', 
+      daily: dvText(currentCarbs, 275, nutrition.carbsDaily), 
       warn: false 
     },
     { 
       label: 'Dietary Fiber', 
-      value: `${currentFiber}g`, 
-      daily: `${Math.round(((nutrition.fiberDaily || 8) * multiplier))}% DV`, 
+      value: currentFiber != null ? `${currentFiber.toFixed(1)}g` : 'N/A', 
+      daily: dvText(currentFiber, 28, nutrition.fiberDaily), 
       warn: false, 
-      positive: parseNum(currentFiber) >= 4 
+      positive: currentFiber != null && currentFiber >= 4 
     },
     { 
       label: 'Total Sugars', 
-      value: `${currentSugars}g`, 
-      daily: `${Math.round(((nutrition.sugarsDaily || 15) * multiplier))}% DV`, 
-      warn: parseNum(currentSugars) > 15 
+      value: currentSugars != null ? `${currentSugars.toFixed(1)}g` : 'N/A', 
+      daily: dvText(currentSugars, 50, nutrition.sugarsDaily), 
+      warn: currentSugars != null && currentSugars > 15 
     },
     { 
       label: 'Total Fat', 
-      value: `${currentFat}g`, 
-      daily: `${Math.round(((nutrition.fatDaily || 10) * multiplier))}% DV`, 
-      warn: parseNum(currentFat) > 15 
+      value: currentFat != null ? `${currentFat.toFixed(1)}g` : 'N/A', 
+      daily: dvText(currentFat, 78, nutrition.fatDaily), 
+      warn: currentFat != null && currentFat > 15 
     },
     { 
       label: 'Saturated Fat', 
-      value: `${currentSatFat}g`, 
-      daily: `${Math.round(((nutrition.satFatDaily || 10) * multiplier))}% DV`, 
-      warn: parseNum(currentSatFat) > 4 
+      value: currentSatFat != null ? `${currentSatFat.toFixed(1)}g` : 'N/A', 
+      daily: dvText(currentSatFat, 20, nutrition.satFatDaily), 
+      warn: currentSatFat != null && currentSatFat > 4 
     },
     { 
-      label: 'Sodium / Salt', 
-      value: `${currentSodium}mg`, 
-      daily: `${Math.round(((nutrition.sodiumDaily || 10) * multiplier))}% DV`, 
-      warn: currentSodium > 400 
+      label: has100g ? 'Salt' : 'Sodium / Salt', 
+      value: has100g
+        ? (currentSalt != null ? `${currentSalt.toFixed(2)}g` : 'N/A')
+        : (currentSodium != null ? `${currentSodium}mg` : 'N/A'), 
+      daily: has100g
+        ? dvText(currentSalt, 6, null)
+        : dvText(currentSodium, 2300, nutrition.sodiumDaily), 
+      warn: has100g
+        ? (currentSalt != null && currentSalt > 1.5)
+        : (currentSodium != null && currentSodium > 400) 
     },
   ];
 
@@ -115,10 +142,10 @@ export default function NutritionFacts({ product }) {
           <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             Detailed Nutritional Analysis
             <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700">
-              {multiplier === 1 ? `1 Serving (${product.servingSize})` : `x${multiplier} Servings (${product.netWeight})`}
+              {multiplier === 1 ? (has100g ? 'Per 100g' : `1 Serving (${product.servingSize})`) : `x${multiplier} Servings (${product.netWeight})`}
             </span>
           </h3>
-          <p className="text-xs text-stone-500 font-medium">Interactive portion calculator, ingredients safety & smart swaps</p>
+          <p className="text-xs text-stone-500 font-medium">Nutrients per 100g, traffic-light thresholds & ingredients</p>
         </div>
 
         {/* Tab switchers */}
@@ -188,7 +215,7 @@ export default function NutritionFacts({ product }) {
                 : 'bg-white text-stone-700 border border-stone-200 hover:bg-stone-50'
             }`}
           >
-            1 Serving
+            {has100g ? '100g Base' : '1 Serving'}
           </button>
 
           <button
@@ -212,26 +239,26 @@ export default function NutritionFacts({ product }) {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200/70">
               <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">Energy</span>
-              <span className="text-2xl font-extrabold text-slate-900">{currentCalories}</span>
-              <span className="text-xs font-semibold text-stone-500 ml-1">kcal</span>
+              <span data-no-translate className="text-2xl font-extrabold text-slate-900">{currentCalories != null ? currentCalories : 'N/A'}</span>
+              {currentCalories != null && <span className="text-xs font-semibold text-stone-500 ml-1">kcal</span>}
             </div>
 
             <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/70">
               <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">Protein</span>
-              <span className="text-2xl font-extrabold text-emerald-900">{currentProtein}g</span>
-              <span className="text-xs font-semibold text-emerald-700 ml-1">({proteinPct}% cal)</span>
+              <span data-no-translate className="text-2xl font-extrabold text-emerald-900">{currentProtein != null ? `${currentProtein.toFixed(1)}g` : 'N/A'}</span>
+              {proteinPct != null && <span className="text-xs font-semibold text-emerald-700 ml-1">({proteinPct}% cal)</span>}
             </div>
 
             <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/70">
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 block">Total Carbs</span>
-              <span className="text-2xl font-extrabold text-amber-900">{currentCarbs}g</span>
-              <span className="text-xs font-semibold text-amber-700 ml-1">({carbPct}% cal)</span>
+              <span data-no-translate className="text-2xl font-extrabold text-amber-900">{currentCarbs != null ? `${currentCarbs.toFixed(1)}g` : 'N/A'}</span>
+              {carbPct != null && <span className="text-xs font-semibold text-amber-700 ml-1">({carbPct}% cal)</span>}
             </div>
 
             <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200/70">
               <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700 block">Total Fat</span>
-              <span className="text-2xl font-extrabold text-rose-900">{currentFat}g</span>
-              <span className="text-xs font-semibold text-rose-700 ml-1">({fatPct}% cal)</span>
+              <span data-no-translate className="text-2xl font-extrabold text-rose-900">{currentFat != null ? `${currentFat.toFixed(1)}g` : 'N/A'}</span>
+              {fatPct != null && <span className="text-xs font-semibold text-rose-700 ml-1">({fatPct}% cal)</span>}
             </div>
           </div>
 
@@ -242,15 +269,17 @@ export default function NutritionFacts({ product }) {
                 <PieChart className="w-3.5 h-3.5 text-stone-500" />
                 Macronutrient Calorie Ratio
               </span>
-              <span className="text-[11px] font-medium text-stone-400">
-                Protein {proteinPct}% • Carbs {carbPct}% • Fat {fatPct}%
+              <span data-no-translate className="text-[11px] font-medium text-stone-400">
+                {hasMacros && (proteinPct != null || carbPct != null || fatPct != null)
+                  ? `Protein ${proteinPct ?? 'N/A'}% • Carbs ${carbPct ?? 'N/A'}% • Fat ${fatPct ?? 'N/A'}%`
+                  : 'N/A'}
               </span>
             </div>
 
             <div className="h-3 w-full bg-stone-100 rounded-full flex overflow-hidden">
-              <div style={{ width: `${proteinPct}%` }} className="bg-emerald-500" title={`Protein ${proteinPct}%`} />
-              <div style={{ width: `${carbPct}%` }} className="bg-amber-400" title={`Carbohydrates ${carbPct}%`} />
-              <div style={{ width: `${fatPct}%` }} className="bg-rose-400" title={`Fats ${fatPct}%`} />
+              <div style={{ width: `${proteinPct || 0}%` }} className="bg-emerald-500" title={`Protein ${proteinPct ?? 'N/A'}%`} />
+              <div style={{ width: `${carbPct || 0}%` }} className="bg-amber-400" title={`Carbohydrates ${carbPct ?? 'N/A'}%`} />
+              <div style={{ width: `${fatPct || 0}%` }} className="bg-rose-400" title={`Fats ${fatPct ?? 'N/A'}%`} />
             </div>
           </div>
 
@@ -286,8 +315,8 @@ export default function NutritionFacts({ product }) {
                     )}
                   </div>
                   <div className="flex gap-2 sm:gap-8 items-center flex-shrink-0">
-                    <span className="w-14 sm:w-20 text-right font-medium text-xs sm:text-sm text-slate-700">{item.value}</span>
-                    <span className={`w-16 sm:w-24 text-right font-bold text-[10px] sm:text-xs ${item.warn ? 'text-rose-600' : 'text-stone-500'}`}>
+                    <span data-no-translate className="w-14 sm:w-20 text-right font-medium text-xs sm:text-sm text-slate-700">{item.value}</span>
+                    <span data-no-translate className={`w-16 sm:w-24 text-right font-bold text-[10px] sm:text-xs ${item.warn ? 'text-rose-600' : 'text-stone-500'}`}>
                       {item.daily}
                     </span>
                   </div>
@@ -305,7 +334,7 @@ export default function NutritionFacts({ product }) {
                   novaGroup.level === 2 ? 'bg-teal-600 text-white' :
                   novaGroup.level === 3 ? 'bg-amber-500 text-white' : 'bg-rose-600 text-white'
                 }`}>
-                  {novaGroup.level}
+                  {novaGroup.level || '?'}
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
@@ -319,7 +348,7 @@ export default function NutritionFacts({ product }) {
           )}
 
           <p className="text-[11px] text-stone-400 italic">
-            * Percent Daily Values are based on a standard 2,000 calorie diet. Your daily values may be higher or lower depending on your calorie needs.
+            * Percent Daily Values are based on a standard 2,000 calorie diet. N/A indicates the value was not reliably reported.
           </p>
         </div>
       )}
@@ -329,7 +358,8 @@ export default function NutritionFacts({ product }) {
         <div className="space-y-4">
           <TrafficLightCard 
             trafficLight={trafficLight} 
-            nutrition={nutrition} 
+            nutrition={nutrition}
+            nutrientsPer100g={nutrients_per_100g}
             multiplier={multiplier} 
             servingSize={product.servingSize} 
           />

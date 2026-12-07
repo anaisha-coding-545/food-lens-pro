@@ -5,18 +5,16 @@ import {
   Share2, 
   Printer, 
   Check, 
-  Sparkles, 
   Tag, 
-  Scale, 
-  ShieldCheck, 
-  AlertTriangle,
   RotateCcw,
-  SlidersHorizontal,
   Bookmark,
   Swords,
-  Barcode
+  Barcode,
+  HelpCircle,
+  ExternalLink
 } from 'lucide-react';
 
+import AllergenSection from './AllergenSection';
 import HealthScoreGauge from './HealthScoreGauge';
 import AdvantagesCard from './AdvantagesCard';
 import DisadvantagesCard from './DisadvantagesCard';
@@ -26,9 +24,20 @@ import DietaryProfileBar from './DietaryProfileBar';
 import FoodDuelModal from './FoodDuelModal';
 import { soundFX } from '../utils/audio';
 
+function isSafeHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export default function AnalysisResults({ 
   product, 
   onAnalyzeAnother, 
+  onRejectProduct,
   allProducts = [], 
   onSwitchProduct,
   selectedDietaryPrefs = [],
@@ -36,10 +45,12 @@ export default function AnalysisResults({
 }) {
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [isDuelOpen, setIsDuelOpen] = useState(false);
 
   // Trigger celebration confetti & audio chime if product is rated Excellent (>=80)
   useEffect(() => {
+    setConfirmed(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     if (product.healthScore >= 80) {
@@ -70,12 +81,17 @@ export default function AnalysisResults({
     window.print();
   };
 
+  const normalizedAllergens = Array.isArray(product.allergens)
+    ? { contains: product.allergens, may_contain: product.mayContain || [], source: product.dataSource ? 'open_food_facts' : 'unknown', confidence: product.allergens.length ? 'medium' : 'low' }
+    : (product.allergens || { contains: [], may_contain: [], source: 'unknown', confidence: 'low' });
+  const safeSources = (product.sources || []).filter((s) => isSafeHttpUrl(s?.url));
+
   return (
     <div className="py-8 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8 animate-in fade-in duration-300">
 
       {product.dataSource && (
         <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-950">
-          Product facts from <a className="font-bold underline" href={product.sourceUrl} target="_blank" rel="noreferrer">{product.dataSource}</a>
+          Product facts from <a className="font-bold underline" href={product.sourceUrl} target="_blank" rel="noopener noreferrer">{product.dataSource}</a>
           {product.lastUpdated && ` · updated ${product.lastUpdated}`}. Nutrition is per 100g where available; completeness depends on the submitted product record. FoodLens health score is an estimate based on available nutrients.
         </div>
       )}
@@ -145,6 +161,40 @@ export default function AnalysisResults({
 
       </div>
 
+      {/* Product confirmation bar */}
+      {onRejectProduct && (
+        <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800">
+            <HelpCircle className="w-4 h-4 text-brand-600 shrink-0" />
+            <span>Is this the correct product?</span>
+            {confirmed && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                <Check className="w-3 h-3" />
+                <span>Confirmed</span>
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmed(true)}
+              className={`min-h-9 px-3.5 rounded-xl text-xs font-bold border transition-all ${
+                confirmed ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+              }`}
+            >
+              Yes, correct
+            </button>
+            <button
+              type="button"
+              onClick={() => onRejectProduct(product.name || '')}
+              className="min-h-9 px-3.5 rounded-xl text-xs font-bold bg-stone-100 text-stone-800 border border-stone-200 hover:bg-stone-200 transition-all"
+            >
+              No, pick another product
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Product Header Card */}
       <div className="bg-white rounded-[32px] border border-stone-200/90 shadow-md p-6 sm:p-8 relative overflow-hidden">
         
@@ -194,20 +244,14 @@ export default function AnalysisResults({
               {product.summary}
             </p>
 
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-3" aria-label="Allergen information">
-              <p className="flex items-center gap-2 text-xs font-extrabold text-amber-950"><AlertTriangle className="w-4 h-4 shrink-0"/> Allergen information</p>
-              <p className="mt-1 text-xs leading-relaxed text-amber-900">
-                {product.allergens?.length
-                  ? product.allergens.join(', ')
-                  : 'No allergen details are available in this product record. Check the package label; missing data does not mean allergen-free.'}
-              </p>
-            </div>
-
             {/* Nutri-Score & Tags Row */}
             <div className="flex items-center gap-4 flex-wrap pt-2">
-              {product.nutriScore && (
+              {product.nutriScore && ['A', 'B', 'C', 'D', 'E'].includes(product.nutriScore.toUpperCase()) && (
                 <NutriScoreBadge score={product.nutriScore} />
               )}
+              <span className="text-xs font-semibold text-stone-500 border border-stone-200 bg-stone-50 px-2.5 py-1 rounded-xl">
+                Not medical advice.
+              </span>
               {product.tags && (
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {product.tags.map((tag, i) => (
@@ -235,12 +279,18 @@ export default function AnalysisResults({
 
       </div>
 
+      {/* Allergen section at TOP above nutrients */}
+      <AllergenSection allergens={normalizedAllergens} allergyAlert={product.allergy_alert} />
+
       {/* Dietary Goals & Preference Personalization */}
       <DietaryProfileBar 
         selectedPrefs={selectedDietaryPrefs} 
         onTogglePref={onToggleDietaryPref} 
         currentProduct={product} 
       />
+
+      {/* Nutrition Facts, Ingredients, Traffic Light & Swaps */}
+      <NutritionFacts product={product} />
 
       {/* Two Column Layout: Advantages vs Disadvantages */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
@@ -249,12 +299,32 @@ export default function AnalysisResults({
         <AdvantagesCard advantages={product.advantages} />
 
         {/* Right: Disadvantages (Things to Watch) */}
-        <DisadvantagesCard disadvantages={product.disadvantages} />
+        <DisadvantagesCard disadvantages={product.disadvantages} whoShouldAvoid={product.who_should_avoid} />
 
       </div>
 
-      {/* Nutrition Facts, Ingredients, Traffic Light & Swaps */}
-      <NutritionFacts product={product} />
+      {/* Sources */}
+      {safeSources.length > 0 && (
+        <aside className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm space-y-3">
+          <h2 className="text-sm font-extrabold uppercase tracking-wide text-slate-900">Sources & Verification</h2>
+          <ul className="space-y-2">
+            {safeSources.map((source) => (
+              <li key={source.url}>
+                <a
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex max-w-full items-start gap-2 text-sm font-semibold text-brand-800 underline decoration-brand-300 underline-offset-2 hover:text-brand-950 break-all"
+                >
+                  <ExternalLink className="mt-1 w-3.5 h-3.5 shrink-0" />
+                  <span className="break-words">{source.title || source.url}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-stone-500 pt-2 border-t border-stone-100">Not medical advice.</p>
+        </aside>
+      )}
 
       {/* Bottom CTA to scan another product */}
       <div className="p-8 rounded-3xl bg-gradient-to-r from-brand-700 via-brand-600 to-teal-700 text-white shadow-xl flex flex-col sm:flex-row items-center justify-between gap-6">

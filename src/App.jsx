@@ -16,7 +16,28 @@ import RulesPage from './components/RulesPage';
 import { APP_LANGUAGES, localizeRenderedApp, TRANSLATION_WARNINGS } from './utils/uiTranslation';
 
 import { SAMPLE_PRODUCTS } from './data/sampleProducts';
-import { createFoodAnalysis, detectBarcodeInImage, lookupBarcode, readLabelTextInImage, searchFoodWeb } from './utils/openFoodFacts';
+import {
+  analyzeProductWithApi,
+  buildAnalyzedProduct,
+  buildFallbackProductFromOff,
+  computeAllergyAlert,
+  detectBarcodeInImage,
+  lookupBarcode,
+} from './utils/openFoodFacts';
+
+function readDietaryStorage() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('foodlens_dietary_prefs') || 'null');
+    if (Array.isArray(saved)) return { goals: saved, allergies: [] };
+    if (saved && typeof saved === 'object') {
+      return {
+        goals: Array.isArray(saved.goals) ? saved.goals : ['low-sugar', 'low-sodium'],
+        allergies: Array.isArray(saved.allergies) ? saved.allergies : []
+      };
+    }
+  } catch {}
+  return { goals: ['low-sugar', 'low-sodium'], allergies: [] };
+}
 
 export default function App() {
   const [profile, setProfile] = useState(() => {
@@ -53,15 +74,10 @@ export default function App() {
     }
   });
 
-  // User Dietary Preferences persisted in localStorage
-  const [selectedDietaryPrefs, setSelectedDietaryPrefs] = useState(() => {
-    try {
-      const saved = localStorage.getItem('foodlens_dietary_prefs');
-      return saved ? JSON.parse(saved) : ['low-sugar', 'low-sodium'];
-    } catch (e) {
-      return ['low-sugar', 'low-sodium'];
-    }
-  });
+  // User Dietary Preferences & Allergies persisted in foodlens_dietary_prefs
+  const [initialDietary] = useState(() => readDietaryStorage());
+  const [selectedDietaryPrefs, setSelectedDietaryPrefs] = useState(initialDietary.goals);
+  const [userAllergies, setUserAllergies] = useState(initialDietary.allergies);
 
   // Save changes to localStorage
   useEffect(() => {
@@ -73,9 +89,12 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('foodlens_dietary_prefs', JSON.stringify(selectedDietaryPrefs));
+      localStorage.setItem('foodlens_dietary_prefs', JSON.stringify({
+        goals: selectedDietaryPrefs,
+        allergies: userAllergies
+      }));
     } catch (e) {}
-  }, [selectedDietaryPrefs]);
+  }, [selectedDietaryPrefs, userAllergies]);
 
   // Modals & Overlay state
   const [isScanning, setIsScanning] = useState(false);
@@ -93,8 +112,13 @@ export default function App() {
     try { localStorage.setItem('foodlens_language', nextLanguage); } catch { /* Keep selection for this session. */ }
     setTranslationError('');
     setLanguage(nextLanguage);
-    if (activeView === 'ai' && selectedProduct) handleBarcodeFound(selectedProduct, nextLanguage);
-    else if (activeView === 'ai' && uploadedImage) resolveProductImage(uploadedImage, uploadedImageName, nextLanguage);
+    if (activeView === 'ai' && selectedProduct) {
+      if (selectedProduct.barcode || selectedProduct.dataSource === 'Open Food Facts') {
+        handleBarcodeFound({ ...selectedProduct, rawAnalysis: null }, nextLanguage);
+      } else if (uploadedImage) {
+        resolveProductImage(uploadedImage, uploadedImageName, nextLanguage);
+      }
+    }
   };
 
   // Helper to append a product to history without duplicates
@@ -111,6 +135,32 @@ export default function App() {
     );
   };
 
+  const handleToggleAllergy = (allergen) => {
+    setUserAllergies((prev) => {
+      const next = prev.includes(allergen) ? prev.filter((item) => item !== allergen) : [...prev, allergen];
+      if (selectedProduct?.allergens) {
+        const nextAlert = computeAllergyAlert(next, selectedProduct.allergens);
+        setSelectedProduct((curr) => (curr ? { ...curr, allergy_alert: nextAlert } : curr));
+        setAiAnalysis((curr) => (curr ? { ...curr, allergy_alert: nextAlert } : curr));
+      }
+      return next;
+    });
+  };
+
+  const handleClearAllData = () => {
+    try {
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith('foodlens_'))
+        .forEach((key) => localStorage.removeItem(key));
+    } catch {}
+    setProfile(null);
+    setHistory([]);
+    setSelectedDietaryPrefs(['low-sugar', 'low-sodium']);
+    setUserAllergies([]);
+    setTranslationError('');
+    setLanguage('en');
+  };
+
   // Analyze uploaded or captured packaging on the server. The API key stays server-side.
   const resolveProductImage = async (dataUrl, fileName, requestedLanguage = language) => {
     const requestId = ++analysisRequestId.current;
@@ -121,47 +171,68 @@ export default function App() {
     setAiAnalysis(null);
     setAiAnalysisError('');
     setIsAiAnalyzing(true);
-    setActiveView('ai');
+    setIsScanning(true);
+
+    let offProduct = null;
     try {
-      const detected = await detectBarcodeInImage(dataUrl);
-      const barcode = /^\d{8,14}$/.test(detected || '') ? detected : detected?.match(/(?:product\/|\/)(\d{8,14})(?:\.html)?(?:[/?#]|$)/i)?.[1];
-      if (!barcode) {
-        const labelText = await readLabelTextInImage(dataUrl);
-        const candidates = labelText.split(/\r?\n/).map((line) => line.replace(/[^\p{L}\p{N}&' -]/gu, ' ').trim()).filter((line) => line.length >= 3 && line.length <= 48 && !/\d{3,}|nutrition|ingredients|energy|protein|carbohydrate|sugar|fat|sodium|per 100/i.test(line));
-        const labelQuery = candidates.slice(0, 4).join(' ');
-        if (labelQuery) {
-          if (requestId === analysisRequestId.current) {
-            setAiAnalysisError('No barcode was readable. Searching the product wording detected on the package; check the match before using its information.');
-            setRequestedFoodSearch(labelQuery);
-            setIsBarcodeOpen(true);
-          }
-          return;
-        }
-        throw new Error('No readable barcode or package wording was found. Without an image-recognition service, FoodLens can identify package photos only when it can read a barcode or label text. Search by the printed product name.');
+      const detected = await detectBarcodeInImage(dataUrl).catch(() => null);
+      const barcode = /^\d{8,14}$/.test(detected || '')
+        ? detected
+        : detected?.match(/(?:product\/|\/)(\d{8,14})(?:\.html)?(?:[/?#]|$)/i)?.[1];
+
+      if (barcode) {
+        offProduct = await lookupBarcode(barcode, undefined, requestedLanguage).catch(() => null);
       }
-      const product = await lookupBarcode(barcode, undefined, requestedLanguage);
-      if (!product) {
-        const labelText = await readLabelTextInImage(dataUrl);
-        const candidates = labelText.split(/\r?\n/).map((line) => line.replace(/[^\p{L}\p{N}&' -]/gu, ' ').trim()).filter((line) => line.length >= 3 && line.length <= 48 && !/\d{3,}|nutrition|ingredients|energy|protein|carbohydrate|sugar|fat|sodium|per 100/i.test(line));
-        const labelQuery = candidates.slice(0, 4).join(' ');
-        if (labelQuery && requestId === analysisRequestId.current) {
-          setAiAnalysisError('This barcode is not in the product catalogue. Searching the package wording detected in the photo; verify any match against the label.');
-          setRequestedFoodSearch(labelQuery);
-          setIsBarcodeOpen(true);
-          return;
-        }
-        throw new Error('This barcode is not listed in Open Food Facts. Search by the product name or check the barcode and try again.');
+
+      const analysis = await analyzeProductWithApi({
+        ...(offProduct ? { offProduct } : { imageDataUrl: dataUrl }),
+        userAllergies,
+        language: requestedLanguage
+      });
+
+      if (requestId !== analysisRequestId.current) return;
+      if (!analysis?.name || /could not be identified|unidentified food product|couldn't identify/i.test(analysis.name)) {
+        throw new Error('We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name.');
       }
-      const web = await searchFoodWeb(product.name, requestedLanguage).catch(() => ({ sources: [] }));
-      const result = createFoodAnalysis(product, requestedLanguage, web.sources);
-      if (requestId === analysisRequestId.current) {
-        setAiAnalysis(result);
-        addToHistory(product);
-      }
+      const finalProduct = buildAnalyzedProduct({
+        analysis,
+        offProduct,
+        image: dataUrl || offProduct?.image || '',
+        fileName,
+        language: requestedLanguage,
+        userAllergies
+      });
+      setAiAnalysis(analysis);
+      setSelectedProduct(finalProduct);
+      addToHistory(finalProduct);
+      setActiveView('ai');
     } catch (error) {
-      if (requestId === analysisRequestId.current) setAiAnalysisError(error.message || 'Food analysis failed.');
+      if (requestId !== analysisRequestId.current) return;
+      const friendlyError = 'We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name.';
+      if (offProduct) {
+        const fallbackProduct = buildFallbackProductFromOff(
+          offProduct,
+          userAllergies,
+          dataUrl || offProduct.image,
+          fileName,
+          requestedLanguage
+        );
+        setSelectedProduct(fallbackProduct);
+        setAiAnalysis(fallbackProduct.rawAnalysis);
+        setAiAnalysisError(`${friendlyError} Showing Open Food Facts data.`);
+        addToHistory(fallbackProduct);
+        setActiveView('ai');
+      } else {
+        setSelectedProduct(null);
+        setAiAnalysis(null);
+        setAiAnalysisError(friendlyError);
+        setActiveView('ai');
+      }
     } finally {
-      if (requestId === analysisRequestId.current) setIsAiAnalyzing(false);
+      if (requestId === analysisRequestId.current) {
+        setIsAiAnalyzing(false);
+        setIsScanning(false);
+      }
     }
   };
 
@@ -177,25 +248,75 @@ export default function App() {
     setIsBarcodeOpen(true);
   };
 
-  // Handle barcode scanned
+  // Handle barcode scanned or product chosen from search/history
   const handleBarcodeFound = async (product, requestedLanguage = language) => {
+    if (product?.rawAnalysis && product.analysisLanguage === requestedLanguage) {
+      const updatedAlert = computeAllergyAlert(userAllergies, product.rawAnalysis.allergens || product.allergens);
+      const refreshed = { ...product, allergy_alert: updatedAlert };
+      setUploadedImage(refreshed.image || null);
+      setUploadedImageName(refreshed.name || '');
+      setSelectedProduct(refreshed);
+      setAiAnalysis({ ...product.rawAnalysis, allergy_alert: updatedAlert });
+      setAiAnalysisError('');
+      setIsAiAnalyzing(false);
+      setIsScanning(false);
+      setActiveView('ai');
+      return;
+    }
+
+    const requestId = ++analysisRequestId.current;
+    setIsScanning(true);
+    setIsAiAnalyzing(true);
+    setAiAnalysis(null);
+    setAiAnalysisError('');
+
     const localizedProduct = product.barcode
       ? await lookupBarcode(product.barcode, undefined, requestedLanguage).catch(() => product)
       : product;
+
+    if (requestId !== analysisRequestId.current) return;
     setUploadedImage(localizedProduct.image || product.image || null);
     setUploadedImageName(localizedProduct.name || product.name);
-    setSelectedProduct(localizedProduct);
-    addToHistory(localizedProduct);
-    setAiAnalysis(null);
-    setAiAnalysisError('');
-    setIsAiAnalyzing(true);
-    setActiveView('ai');
+
     try {
-      const web = await searchFoodWeb(localizedProduct.name, requestedLanguage).catch(() => ({ sources: [] }));
-      setAiAnalysis(createFoodAnalysis(localizedProduct, requestedLanguage, web.sources));
+      const analysis = await analyzeProductWithApi({
+        offProduct: localizedProduct,
+        userAllergies,
+        language: requestedLanguage
+      });
+      if (requestId !== analysisRequestId.current) return;
+      const finalProduct = buildAnalyzedProduct({
+        analysis,
+        offProduct: localizedProduct,
+        image: localizedProduct.image || product.image || '',
+        fileName: localizedProduct.name || product.name,
+        language: requestedLanguage,
+        userAllergies
+      });
+      setAiAnalysis(analysis);
+      setSelectedProduct(finalProduct);
+      addToHistory(finalProduct);
+      setActiveView('ai');
     } catch (error) {
-      setAiAnalysisError(error.message || 'Could not prepare the product report.');
-    } finally { setIsAiAnalyzing(false); }
+      if (requestId !== analysisRequestId.current) return;
+      const fallbackProduct = buildFallbackProductFromOff(
+        localizedProduct,
+        userAllergies,
+        localizedProduct.image || product.image || '',
+        localizedProduct.name || product.name,
+        requestedLanguage
+      );
+      setSelectedProduct(fallbackProduct);
+      setAiAnalysis(fallbackProduct.rawAnalysis);
+      setAiAnalysisError('We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name. Showing the matched Open Food Facts record.');
+      addToHistory(fallbackProduct);
+      setActiveView('ai');
+    } finally {
+      if (requestId === analysisRequestId.current) {
+        setIsAiAnalyzing(false);
+        setIsScanning(false);
+      }
+    }
   };
 
   // Remove uploaded image
@@ -207,21 +328,24 @@ export default function App() {
     setAiAnalysis(null);
     setAiAnalysisError('');
     setIsAiAnalyzing(false);
+    setIsScanning(false);
   };
 
   // Trigger analysis sequence
   const handleStartAnalysis = () => {
+    if (uploadedImage) {
+      resolveProductImage(uploadedImage, uploadedImageName);
+      return;
+    }
     if (!selectedProduct) {
       setIsBarcodeOpen(true);
       return;
     }
-    if (selectedProduct) {
-      addToHistory(selectedProduct);
-    }
+    addToHistory(selectedProduct);
     setIsScanning(true);
   };
 
-  // When scan animation completes
+  // When scan animation completes (used for synchronous legacy flow only)
   const handleScanningComplete = () => {
     setIsScanning(false);
     setActiveView('results');
@@ -237,7 +361,13 @@ export default function App() {
     setAiAnalysis(null);
     setAiAnalysisError('');
     setIsAiAnalyzing(false);
+    setIsScanning(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRejectProduct = (searchHint = '') => {
+    setRequestedFoodSearch(searchHint);
+    setIsBarcodeOpen(true);
   };
 
   const handleClearHistory = () => {
@@ -276,6 +406,7 @@ export default function App() {
     setSelectedProduct(newProd);
     setUploadedImage(newProd.image);
     setUploadedImageName(newProd.name);
+    if (newProd.rawAnalysis) setAiAnalysis(newProd.rawAnalysis);
     addToHistory(newProd);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -320,23 +451,45 @@ export default function App() {
             onSearchFood={handleFoodNameSearch}
           />
         ) : activeView === 'settings' ? (
-          <SettingsPage language={language} onChangeLanguage={handleChangeLanguage} onSignup={handleSignupLater} profile={profile} />
+          <SettingsPage
+            language={language}
+            onChangeLanguage={handleChangeLanguage}
+            onSignup={handleSignupLater}
+            profile={profile}
+            userAllergies={userAllergies}
+            onToggleAllergy={handleToggleAllergy}
+            onClearAllData={handleClearAllData}
+          />
         ) : activeView === 'ai' ? (
           <AIAnalysisResults
             image={uploadedImage}
             fileName={uploadedImageName}
+            product={selectedProduct}
             result={aiAnalysis}
             loading={isAiAnalyzing}
             error={aiAnalysisError}
             language={language}
             onBack={handleResetToHome}
-            onRetry={() => resolveProductImage(uploadedImage, uploadedImageName)}
+            onRetry={() => {
+              if (uploadedImage && !selectedProduct?.barcode) {
+                resolveProductImage(uploadedImage, uploadedImageName);
+              } else if (selectedProduct) {
+                handleBarcodeFound({ ...selectedProduct, rawAnalysis: null });
+              }
+            }}
+            onRejectProduct={handleRejectProduct}
+            onScanBarcode={() => { setRequestedFoodSearch(''); setIsBarcodeOpen(true); }}
+            allProducts={[...history.filter((h) => h.id !== selectedProduct?.id), ...SAMPLE_PRODUCTS]}
+            onSwitchProduct={handleSwitchProductInResults}
+            selectedDietaryPrefs={selectedDietaryPrefs}
+            onToggleDietaryPref={handleToggleDietaryPref}
           />
         ) : (
           <AnalysisResults
             product={selectedProduct || SAMPLE_PRODUCTS[0]}
             onAnalyzeAnother={handleResetToHome}
-            allProducts={SAMPLE_PRODUCTS}
+            onRejectProduct={handleRejectProduct}
+            allProducts={[...history.filter((h) => h.id !== selectedProduct?.id), ...SAMPLE_PRODUCTS]}
             onSwitchProduct={handleSwitchProductInResults}
             selectedDietaryPrefs={selectedDietaryPrefs}
             onToggleDietaryPref={handleToggleDietaryPref}
@@ -348,6 +501,7 @@ export default function App() {
       {isScanning && (
         <ScanningOverlay
           imageUrl={uploadedImage || selectedProduct?.image}
+          isWaiting={isAiAnalyzing}
           onComplete={handleScanningComplete}
         />
       )}

@@ -252,14 +252,18 @@ export function mapOffProduct(p, language = 'en') {
   return {
     id: `off-${p.code || Date.now()}`, barcode: p.code || '', name: p[`product_name_${language}`] || p.product_name || p.product_name_en || 'Unnamed product',
     brand: p.brands || 'Brand not listed', category: (p.categories_tags || []).slice(-1)[0]?.replace(/^en:/, '') || 'Packaged food',
-    servingSize: '100g', servingsPerPack: 1, netWeight: p.quantity || 'Not listed',
+    servingSize: p.serving_size || '100g', raw_serving_size: p.serving_size || '', servingsPerPack: 1, netWeight: p.quantity || 'Not listed',
     image: p.image_front_url || p.image_url || '', healthScore: score,
     healthRating: score >= 75 ? 'Good' : score >= 50 ? 'Average' : 'Poor', nutriScore: grade || '—',
     trafficLight, dietarySuitability: [p.ingredients_analysis_tags || []].flat().map((x) => x.split(':').pop()).filter(Boolean),
     allergens: (p.allergens_tags?.length
-      ? p.allergens_tags.map((x) => x.replace(/^[a-z]{2}:/, ''))
-      : String(p.allergens || '').split(',').map((x) => x.trim()).filter(Boolean)), ingredients,
-    mayContain: (p.traces_tags?.length ? p.traces_tags.map((x) => x.replace(/^[a-z]{2}:/, '')) : String(p.traces || '').split(',').map((x) => x.trim()).filter(Boolean)),
+      ? p.allergens_tags.map((x) => x.replace(/^[a-z]{2}:/, '').replace(/-/g, ' '))
+      : String(p.allergens || '').split(',').map((x) => x.trim()).filter(Boolean)),
+    allergens_tags: Array.isArray(p.allergens_tags) ? p.allergens_tags : [],
+    traces_tags: Array.isArray(p.traces_tags) ? p.traces_tags : [],
+    nutriments: p.nutriments || {},
+    ingredients,
+    mayContain: (p.traces_tags?.length ? p.traces_tags.map((x) => x.replace(/^[a-z]{2}:/, '').replace(/-/g, ' ')) : String(p.traces || '').split(',').map((x) => x.trim()).filter(Boolean)),
     summary: p[`ingredients_text_${language}`] || p.ingredients_text || p.ingredients_text_en || 'No ingredient list is available for this product in Open Food Facts.',
     tags: (p.labels_tags || []).slice(0, 8).map((x) => x.replace(/^[a-z]{2}:/, '')),
     novaGroup: { level: nova, label: novaNames[nova] || 'Not reported', desc: nova ? `Open Food Facts NOVA group ${nova}.` : 'Processing group not reported.' },
@@ -268,6 +272,222 @@ export function mapOffProduct(p, language = 'en') {
     sourceUrl: `https://world.openfoodfacts.org/product/${p.code || ''}`,
     lastUpdated: p.last_modified_t ? new Date(p.last_modified_t * 1000).toLocaleDateString() : ''
   };
+}
+
+export const CANONICAL_ALLERGENS = [
+  'milk', 'eggs', 'peanuts', 'tree nuts', 'soy', 'wheat/gluten',
+  'fish', 'shellfish', 'sesame', 'mustard', 'celery', 'sulphites', 'lupin', 'molluscs'
+];
+
+const ALLERGEN_SYNONYMS = {
+  milk: ['milk', 'dairy', 'lactose', 'whey', 'casein'],
+  eggs: ['eggs', 'egg'],
+  peanuts: ['peanuts', 'peanut', 'groundnut', 'groundnuts'],
+  'tree nuts': ['tree nuts', 'nuts', 'almond', 'almonds', 'walnut', 'walnuts', 'cashew', 'cashews', 'hazelnut', 'hazelnuts', 'pecan', 'pecans', 'pistachio', 'pistachios', 'macadamia'],
+  soy: ['soy', 'soya', 'soybean', 'soybeans'],
+  'wheat/gluten': ['wheat/gluten', 'wheat', 'gluten', 'cereals containing gluten', 'barley', 'rye', 'oats'],
+  fish: ['fish'],
+  shellfish: ['shellfish', 'crustaceans', 'crustacean', 'shrimp', 'crab', 'lobster', 'prawn', 'prawns'],
+  sesame: ['sesame', 'sesame seeds'],
+  mustard: ['mustard'],
+  celery: ['celery'],
+  sulphites: ['sulphites', 'sulfites', 'sulphur dioxide', 'sulfur dioxide', 'sulphur dioxide and sulphites'],
+  lupin: ['lupin'],
+  molluscs: ['molluscs', 'mollusks']
+};
+
+function canonicalizeAllergen(tag) {
+  const clean = String(tag || '').trim().replace(/^[a-z]{2}:/i, '').replace(/-/g, ' ').replace(/\s+/g, ' ').toLowerCase();
+  if (!clean) return '';
+  for (const [canonical, synonyms] of Object.entries(ALLERGEN_SYNONYMS)) {
+    if (synonyms.some((term) => clean === term)) return canonical;
+  }
+  return clean;
+}
+
+function hasExactWord(text, term) {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|\\b)${escaped}($|\\b)`, 'i').test(text);
+}
+
+function matchesAllergenTerm(userAllergy, candidate) {
+  const a = canonicalizeAllergen(userAllergy);
+  const b = canonicalizeAllergen(candidate);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aGroup = ALLERGEN_SYNONYMS[a];
+  const bGroup = ALLERGEN_SYNONYMS[b];
+  if (aGroup && bGroup) return a === b;
+  if (aGroup) return aGroup.some((term) => hasExactWord(b, term));
+  if (bGroup) return bGroup.some((term) => hasExactWord(a, term));
+  return hasExactWord(b, a) || hasExactWord(a, b);
+}
+
+export function computeAllergyAlert(userAllergies = [], allergens = {}) {
+  const safeUser = Array.isArray(userAllergies) ? userAllergies.filter(Boolean) : [];
+  const contains = Array.isArray(allergens?.contains) ? allergens.contains : [];
+  const mayContain = Array.isArray(allergens?.may_contain) ? allergens.may_contain : [];
+  return {
+    danger: safeUser.filter((u) => contains.some((c) => matchesAllergenTerm(u, c))),
+    caution: safeUser.filter((u) => mayContain.some((c) => matchesAllergenTerm(u, c)))
+  };
+}
+
+function buildTrafficLightFrom100g(n100 = {}) {
+  const light = (val, low, high) => (val == null || !Number.isFinite(val) ? 'unknown' : val <= low ? 'green' : val <= high ? 'amber' : 'red');
+  return {
+    calories: light(n100.calories_kcal, 150, 300),
+    fat: light(n100.fat_g, 3, 17.5),
+    satFat: light(n100.saturated_fat_g, 1.5, 5),
+    sugars: light(n100.sugar_g, 5, 22.5),
+    salt: light(n100.salt_g, 0.3, 1.5)
+  };
+}
+
+function buildLegacyNutritionFrom100g(n100 = {}) {
+  const fmt = (val, unit = 'g') => (val == null || !Number.isFinite(val) ? 'N/A' : `${Number(val).toFixed(1)}${unit}`);
+  const sodiumMg = n100.salt_g != null && Number.isFinite(n100.salt_g) ? Math.round(n100.salt_g * 400) : null;
+  return {
+    calories: n100.calories_kcal != null && Number.isFinite(n100.calories_kcal) ? Math.round(n100.calories_kcal) : null,
+    caloriesDaily: n100.calories_kcal != null ? Math.round(n100.calories_kcal / 20) : null,
+    protein: fmt(n100.protein_g),
+    proteinDaily: n100.protein_g != null ? Math.round(n100.protein_g * 2) : null,
+    carbs: fmt(n100.carbs_g),
+    carbsDaily: n100.carbs_g != null ? Math.round(n100.carbs_g / 2.75) : null,
+    dietaryFiber: fmt(n100.fiber_g),
+    fiberDaily: n100.fiber_g != null ? Math.round(n100.fiber_g * 2.8) : null,
+    sugars: fmt(n100.sugar_g),
+    sugarsDaily: n100.sugar_g != null ? Math.round(n100.sugar_g * 4) : null,
+    addedSugars: 'N/A',
+    totalFat: fmt(n100.fat_g),
+    fatDaily: n100.fat_g != null ? Math.round(n100.fat_g * 1.3) : null,
+    saturatedFat: fmt(n100.saturated_fat_g),
+    satFatDaily: n100.saturated_fat_g != null ? Math.round(n100.saturated_fat_g * 5) : null,
+    sodium: sodiumMg != null ? `${sodiumMg}mg` : 'N/A',
+    sodiumDaily: sodiumMg != null ? Math.round(sodiumMg / 23) : null,
+    salt: fmt(n100.salt_g),
+    saltDaily: n100.salt_g != null ? Math.round((n100.salt_g / 6) * 100) : null
+  };
+}
+
+function computeScoreFrom100g(n100 = {}, offProduct) {
+  if (offProduct?.healthScore != null) return offProduct.healthScore;
+  const cal = n100.calories_kcal;
+  const sugar = n100.sugar_g;
+  const salt = n100.salt_g;
+  const fiber = n100.fiber_g;
+  if (cal == null && sugar == null && salt == null && fiber == null) return null;
+  return Math.max(20, Math.min(90, Math.round(75 - (sugar || 0) * 1.5 - (salt || 0) * 4 + (fiber || 0) * 2)));
+}
+
+export async function analyzeProductWithApi({ imageDataUrl, offProduct, userAllergies = [], language = 'en', signal }) {
+  console.info('[FoodLens] POST /api/analyze-product', { hasImage: Boolean(imageDataUrl), imageBytes: imageDataUrl?.length || 0, hasOffProduct: Boolean(offProduct) });
+  let response;
+  try {
+  response = await fetch('/api/analyze-product', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      ...(imageDataUrl ? { imageDataUrl } : {}),
+      ...(offProduct ? { offProduct } : {}),
+      userAllergies,
+      language
+    })
+  });
+  } catch (error) {
+    console.error('[FoodLens] /api/analyze-product request failed:', error);
+    throw new Error('We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name.');
+  }
+  console.info(`[FoodLens] /api/analyze-product response: ${response.status}`);
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    console.error('[FoodLens] Product analysis API error:', response.status, payload?.error || 'No details');
+    throw new Error('We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name.');
+  }
+  return payload;
+}
+
+export function buildAnalyzedProduct({ analysis, offProduct, image, fileName, language = 'en', userAllergies = [] }) {
+  const n100 = analysis?.nutrients_per_100g || {};
+  const score = computeScoreFrom100g(n100, offProduct);
+  const allergens = analysis?.allergens || { contains: [], may_contain: [], source: 'unknown', confidence: 'low' };
+  const allergy_alert = analysis?.allergy_alert || computeAllergyAlert(userAllergies, allergens);
+  return {
+    id: offProduct?.id || `ai-${Date.now()}`,
+    barcode: offProduct?.barcode || '',
+    name: analysis?.name || offProduct?.name || 'Food product',
+    brand: analysis?.brand || offProduct?.brand || '',
+    category: offProduct?.category || 'Packaged food',
+    servingSize: analysis?.serving_size || offProduct?.servingSize || '100g',
+    servingsPerPack: offProduct?.servingsPerPack || 1,
+    netWeight: offProduct?.netWeight || 'Per 100g',
+    image: image || offProduct?.image || '',
+    healthScore: score,
+    healthRating: offProduct?.healthRating || (score >= 75 ? 'Good' : score >= 50 ? 'Average' : 'Poor'),
+    nutriScore: offProduct?.nutriScore && offProduct.nutriScore !== '—' ? offProduct.nutriScore : '',
+    trafficLight: buildTrafficLightFrom100g(n100),
+    nutrients_per_100g: n100,
+    nutrition: buildLegacyNutritionFrom100g(n100),
+    allergens,
+    allergy_alert,
+    advantages: Array.isArray(analysis?.advantages) ? analysis.advantages : [],
+    disadvantages: Array.isArray(analysis?.disadvantages) ? analysis.disadvantages : [],
+    who_should_avoid: Array.isArray(analysis?.who_should_avoid) ? analysis.who_should_avoid : [],
+    sources: Array.isArray(analysis?.sources) ? analysis.sources : [],
+    ingredients: offProduct?.ingredients || [],
+    betterSwaps: offProduct?.betterSwaps || [],
+    novaGroup: offProduct?.novaGroup || null,
+    summary: offProduct?.summary || '',
+    dietarySuitability: offProduct?.dietarySuitability || [],
+    tags: offProduct?.tags || [],
+    dataSource: offProduct?.dataSource || '',
+    sourceUrl: offProduct?.sourceUrl || '',
+    lastUpdated: offProduct?.lastUpdated || '',
+    analysisLanguage: language,
+    rawAnalysis: analysis
+  };
+}
+
+export function buildFallbackProductFromOff(offProduct, userAllergies = [], image = '', fileName = '', language = 'en') {
+  const r = offProduct?.reportedNutrition || {};
+  const n100 = {
+    calories_kcal: r.energyKcal ?? null,
+    fat_g: r.fat ?? null,
+    saturated_fat_g: r.saturatedFat ?? null,
+    carbs_g: r.carbs ?? null,
+    sugar_g: r.sugars ?? null,
+    fiber_g: r.fiber ?? null,
+    protein_g: r.protein ?? null,
+    salt_g: r.sodium != null ? Math.round((r.sodium / 1000) * 2.5 * 100) / 100 : null
+  };
+  const contains = [...new Set((Array.isArray(offProduct?.allergens) ? offProduct.allergens : []).map(canonicalizeAllergen).filter(Boolean))];
+  const may_contain = [...new Set((Array.isArray(offProduct?.mayContain) ? offProduct.mayContain : []).map(canonicalizeAllergen).filter(Boolean))];
+  const allergens = {
+    contains,
+    may_contain,
+    source: contains.length || may_contain.length ? 'open_food_facts' : 'unknown',
+    confidence: contains.length ? 'medium' : 'low'
+  };
+  return buildAnalyzedProduct({
+    analysis: {
+      name: offProduct?.name || 'Food product',
+      brand: offProduct?.brand || '',
+      serving_size: offProduct?.servingSize || '100g',
+      nutrients_per_100g: n100,
+      allergens,
+      allergy_alert: computeAllergyAlert(userAllergies, allergens),
+      advantages: [],
+      disadvantages: [],
+      who_should_avoid: [],
+      sources: offProduct?.sourceUrl ? [{ title: 'Open Food Facts product record', url: offProduct.sourceUrl }] : []
+    },
+    offProduct,
+    image: image || offProduct?.image || '',
+    fileName,
+    language,
+    userAllergies
+  });
 }
 
 async function readProductResponse(response, language = 'en') {

@@ -58,42 +58,52 @@ export default function AdvantagesCard({ advantages = [] }) {
 
       {/* List of advantages */}
       <div className="space-y-3.5">
-        {advantages.map((item, index) => {
-          const IconComponent = (item.icon && iconMap[item.icon]) ? iconMap[item.icon] : CheckCircle2;
-          
-          return (
-            <div 
-              key={index}
-              className="group p-3.5 sm:p-4 rounded-2xl bg-gradient-to-br from-emerald-50/50 to-[#FAF8F5] border border-emerald-100/80 hover:border-emerald-300 transition-all duration-150 flex items-start gap-3.5"
-            >
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex-shrink-0 flex items-center justify-center text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white transition-colors duration-200 mt-0.5">
-                <IconComponent className="w-4 h-4" />
-              </div>
+        {advantages.length === 0 ? (
+          <div className="p-5 text-center rounded-2xl bg-stone-50 border border-stone-200/80">
+            <p className="text-xs font-medium text-stone-500">No specific nutritional advantages were reported for this product.</p>
+          </div>
+        ) : (
+          advantages.map((rawItem, index) => {
+            const isString = typeof rawItem === 'string';
+            const item = isString ? { title: rawItem, description: '', icon: 'CheckCircle2', category: '' } : (rawItem || {});
+            const IconComponent = (item.icon && iconMap[item.icon]) ? iconMap[item.icon] : CheckCircle2;
+            
+            return (
+              <div 
+                key={index}
+                className="group p-3.5 sm:p-4 rounded-2xl bg-gradient-to-br from-emerald-50/50 to-[#FAF8F5] border border-emerald-100/80 hover:border-emerald-300 transition-all duration-150 flex items-start gap-3.5"
+              >
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex-shrink-0 flex items-center justify-center text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white transition-colors duration-200 mt-0.5">
+                  <IconComponent className="w-4 h-4" />
+                </div>
 
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap mb-1">
-                  <h4 className="text-sm font-bold text-slate-900 group-hover:text-emerald-900 transition-colors">
-                    {item.title}
-                  </h4>
-                  {item.category && (
-                    <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-white border border-emerald-200/60 text-emerald-700">
-                      {item.category}
-                    </span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <h4 {...(isString ? { 'data-no-translate': true } : {})} className="text-sm font-bold text-slate-900 group-hover:text-emerald-900 transition-colors">
+                      {item.title}
+                    </h4>
+                    {item.category && (
+                      <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-white border border-emerald-200/60 text-emerald-700">
+                        {item.category}
+                      </span>
+                    )}
+                  </div>
+                  {item.description && (
+                    <p className="text-xs text-stone-600 leading-relaxed font-normal">
+                      {item.description}
+                    </p>
                   )}
                 </div>
-                <p className="text-xs text-stone-600 leading-relaxed font-normal">
-                  {item.description}
-                </p>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
 
       {/* Summary footer badge */}
       <div className="mt-5 pt-4 border-t border-emerald-50 flex items-center gap-2 text-xs text-emerald-700 font-medium">
         <Sparkles className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-        <span>Nutritional highlights verified against dietary guidelines.</span>
+        <span>Nutritional highlights based on available product data and web sources.</span>
       </div>
     </div>
   );

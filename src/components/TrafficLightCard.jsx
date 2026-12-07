@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function TrafficLightCard({ trafficLight, nutrition, multiplier = 1, servingSize }) {
+export default function TrafficLightCard({ trafficLight, nutrition, nutrientsPer100g, multiplier = 1, servingSize }) {
   if (!trafficLight) return null;
 
   const getColorStyles = (color) => {
@@ -22,7 +22,6 @@ export default function TrafficLightCard({ trafficLight, nutrition, multiplier =
           badgeBg: 'bg-amber-50 text-amber-800 border-amber-200'
         };
       case 'red':
-      default:
         return {
           bg: 'bg-rose-500',
           text: 'text-white',
@@ -30,50 +29,75 @@ export default function TrafficLightCard({ trafficLight, nutrition, multiplier =
           border: 'border-rose-600',
           badgeBg: 'bg-rose-50 text-rose-800 border-rose-200'
         };
+      default:
+        return {
+          bg: 'bg-stone-300',
+          text: 'text-stone-700',
+          label: 'N/A',
+          border: 'border-stone-400',
+          badgeBg: 'bg-stone-100 text-stone-600 border-stone-200'
+        };
     }
   };
 
-  const parseVal = (valStr) => {
-    if (!valStr) return 0;
-    return parseFloat(valStr);
+  const parseVal = (val) => {
+    if (val === null || val === undefined || val === '' || val === 'N/A') return null;
+    const n = typeof val === 'number' ? val : parseFloat(val);
+    return Number.isFinite(n) ? n : null;
   };
 
-  const cal = Math.round(nutrition.calories * multiplier);
-  const fat = (parseVal(nutrition.totalFat) * multiplier).toFixed(1);
-  const satFat = (parseVal(nutrition.saturatedFat) * multiplier).toFixed(1);
-  const sugars = (parseVal(nutrition.sugars) * multiplier).toFixed(1);
-  const sodiumVal = Math.round(parseVal(nutrition.sodium) * multiplier);
+  const has100g = Boolean(nutrientsPer100g);
+  const rawCal = has100g ? parseVal(nutrientsPer100g.calories_kcal) : parseVal(nutrition?.calories);
+  const rawFat = has100g ? parseVal(nutrientsPer100g.fat_g) : parseVal(nutrition?.totalFat);
+  const rawSatFat = has100g ? parseVal(nutrientsPer100g.saturated_fat_g) : parseVal(nutrition?.saturatedFat);
+  const rawSugars = has100g ? parseVal(nutrientsPer100g.sugar_g) : parseVal(nutrition?.sugars);
+  const rawSaltG = has100g ? parseVal(nutrientsPer100g.salt_g) : null;
+  const rawSodiumMg = !has100g ? parseVal(nutrition?.sodium) : null;
+
+  const cal = rawCal != null ? Math.round(rawCal * multiplier) : null;
+  const fat = rawFat != null ? (rawFat * multiplier).toFixed(1) : null;
+  const satFat = rawSatFat != null ? (rawSatFat * multiplier).toFixed(1) : null;
+  const sugars = rawSugars != null ? (rawSugars * multiplier).toFixed(1) : null;
+  const saltDisplay = rawSaltG != null
+    ? `${(rawSaltG * multiplier).toFixed(2)}g`
+    : rawSodiumMg != null
+    ? `${Math.round(rawSodiumMg * multiplier)}mg`
+    : 'N/A';
 
   const pillars = [
     {
       title: 'Energy',
-      val: `${cal} kcal`,
-      sub: `${Math.round((cal / 2000) * 100)}%`,
-      color: trafficLight.calories || 'amber'
+      val: cal != null ? `${cal} kcal` : 'N/A',
+      sub: cal != null ? `${Math.round((cal / 2000) * 100)}%` : 'N/A',
+      color: cal != null ? (trafficLight.calories || 'amber') : 'unknown'
     },
     {
       title: 'Fat',
-      val: `${fat}g`,
-      sub: `${Math.round((parseVal(nutrition.fatDaily) || 10) * multiplier)}%`,
-      color: trafficLight.fat || 'amber'
+      val: fat != null ? `${fat}g` : 'N/A',
+      sub: rawFat != null ? `${Math.round((rawFat * multiplier / 70) * 100)}%` : 'N/A',
+      color: fat != null ? (trafficLight.fat || 'amber') : 'unknown'
     },
     {
       title: 'Saturates',
-      val: `${satFat}g`,
-      sub: `${Math.round((parseVal(nutrition.satFatDaily) || 10) * multiplier)}%`,
-      color: trafficLight.satFat || 'red'
+      val: satFat != null ? `${satFat}g` : 'N/A',
+      sub: rawSatFat != null ? `${Math.round((rawSatFat * multiplier / 20) * 100)}%` : 'N/A',
+      color: satFat != null ? (trafficLight.satFat || 'red') : 'unknown'
     },
     {
       title: 'Sugars',
-      val: `${sugars}g`,
-      sub: `${Math.round((parseVal(nutrition.sugarsDaily) || 15) * multiplier)}%`,
-      color: trafficLight.sugars || 'amber'
+      val: sugars != null ? `${sugars}g` : 'N/A',
+      sub: rawSugars != null ? `${Math.round((rawSugars * multiplier / 90) * 100)}%` : 'N/A',
+      color: sugars != null ? (trafficLight.sugars || 'amber') : 'unknown'
     },
     {
-      title: 'Salt/Sodium',
-      val: `${sodiumVal}mg`,
-      sub: `${Math.round((parseVal(nutrition.sodiumDaily) || 10) * multiplier)}%`,
-      color: trafficLight.salt || 'red'
+      title: has100g ? 'Salt' : 'Salt/Sodium',
+      val: saltDisplay,
+      sub: rawSaltG != null
+        ? `${Math.round(((rawSaltG * multiplier) / 6) * 100)}%`
+        : rawSodiumMg != null
+        ? `${Math.round(((rawSodiumMg * multiplier) / 2300) * 100)}%`
+        : 'N/A',
+      color: saltDisplay !== 'N/A' ? (trafficLight.salt || 'red') : 'unknown'
     }
   ];
 
@@ -84,7 +108,7 @@ export default function TrafficLightCard({ trafficLight, nutrition, multiplier =
           Front-of-Pack Nutrition Guidance (FSA Traffic Light)
         </span>
         <span className="text-[11px] font-semibold text-stone-400">
-          {multiplier > 1 ? `x${multiplier} Portion` : 'Standard Portion'}
+          {multiplier > 1 ? `x${multiplier} Portion` : 'Per 100g'}
         </span>
       </div>
 
@@ -100,7 +124,7 @@ export default function TrafficLightCard({ trafficLight, nutrition, multiplier =
                 {p.title}
               </span>
               
-              <span className="text-[10px] sm:text-sm font-black text-slate-900 mt-1">
+              <span data-no-translate className="text-[10px] sm:text-sm font-black text-slate-900 mt-1">
                 {p.val}
               </span>
 
@@ -111,8 +135,8 @@ export default function TrafficLightCard({ trafficLight, nutrition, multiplier =
                 {style.label}
               </div>
 
-              <span className="text-[9px] font-semibold text-stone-400 mt-1">
-                {p.sub} RI
+              <span data-no-translate className="text-[9px] font-semibold text-stone-400 mt-1">
+                {p.sub === 'N/A' ? 'N/A' : `${p.sub} RI`}
               </span>
             </div>
           );

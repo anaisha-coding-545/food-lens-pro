@@ -1,26 +1,113 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ExternalLink, LoaderCircle, Search, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import confetti from 'canvas-confetti';
+import {
+  ArrowLeft,
+  Barcode,
+  Check,
+  ExternalLink,
+  HelpCircle,
+  LoaderCircle,
+  Printer,
+  RotateCcw,
+  Search,
+  Share2,
+  Sparkles,
+  Swords,
+  Volume2,
+  VolumeX
+} from 'lucide-react';
+import AllergenSection from './AllergenSection';
+import AdvantagesCard from './AdvantagesCard';
+import DisadvantagesCard from './DisadvantagesCard';
+import DietaryProfileBar from './DietaryProfileBar';
+import FoodDuelModal from './FoodDuelModal';
+import HealthScoreGauge from './HealthScoreGauge';
+import NutriScoreBadge from './NutriScoreBadge';
+import NutritionFacts from './NutritionFacts';
+import { soundFX } from '../utils/audio';
 
 const localeFor = { en: 'en-US', fr: 'fr-FR', de: 'de-DE', hi: 'hi-IN', es: 'es-ES', ja: 'ja-JP', ko: 'ko-KR', zh: 'zh-CN' };
 
-export default function AIAnalysisResults({ image, fileName, result, loading, error, onBack, onRetry, language = 'en' }) {
+function isSafeHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export default function AIAnalysisResults({
+  image,
+  fileName,
+  product,
+  result,
+  loading,
+  error,
+  onBack,
+  onRetry,
+  onRejectProduct,
+  onScanBarcode,
+  allProducts = [],
+  onSwitchProduct,
+  selectedDietaryPrefs = [],
+  onToggleDietaryPref,
+  language = 'en'
+}) {
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [isDuelOpen, setIsDuelOpen] = useState(false);
+
   useEffect(() => {
+    setConfirmed(false);
     window.speechSynthesis?.cancel();
     setIsSpeaking(false);
     return () => window.speechSynthesis?.cancel();
-  }, [language, result]);
+  }, [language, result, product?.id]);
+
+  useEffect(() => {
+    if (!product || loading || error) return;
+    if (product.healthScore >= 80) {
+      soundFX.playSuccessChime();
+      try {
+        confetti({
+          particleCount: 65,
+          spread: 70,
+          origin: { y: 0.6 },
+          colors: ['#10B981', '#059669', '#34D399', '#FBBF24']
+        });
+      } catch {}
+    }
+  }, [product?.id, loading, error]);
+
+  const activeProduct = product;
+  const activeAllergens = result?.allergens || activeProduct?.allergens || { contains: [], may_contain: [], source: 'unknown', confidence: 'low' };
+  const activeAlert = result?.allergy_alert || activeProduct?.allergy_alert || { danger: [], caution: [] };
+  const activeAdvantages = result?.advantages ?? activeProduct?.advantages ?? [];
+  const activeDisadvantages = result?.disadvantages ?? activeProduct?.disadvantages ?? [];
+  const activeWhoAvoid = result?.who_should_avoid ?? activeProduct?.who_should_avoid ?? [];
+  const safeSources = (result?.sources ?? activeProduct?.sources ?? []).filter((s) => isSafeHttpUrl(s?.url));
 
   const toggleSpeech = () => {
-    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) return;
+    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window) || !activeProduct) return;
     if (isSpeaking) {
       window.speechSynthesis.cancel();
       setIsSpeaking(false);
       return;
     }
-    const allergy = result?.allergyCheck || {};
-    const text = [allergy.contains, allergy.fromIngredients, allergy.mayContain, result?.report].filter(Boolean).join('. ');
-    const utterance = new SpeechSynthesisUtterance(text);
+    const parts = [
+      `${activeProduct.brand ? `${activeProduct.brand} ` : ''}${activeProduct.name}`,
+      activeAlert.danger?.length ? `Allergen alert! Contains: ${activeAlert.danger.join(', ')}` : '',
+      activeAlert.caution?.length ? `May contain your allergen: ${activeAlert.caution.join(', ')}` : '',
+      activeAllergens.contains?.length ? `Contains: ${activeAllergens.contains.join(', ')}` : '',
+      activeAllergens.may_contain?.length ? `May contain: ${activeAllergens.may_contain.join(', ')}` : '',
+      activeAdvantages.length ? `Advantages: ${activeAdvantages.map((a) => (typeof a === 'string' ? a : a.title)).join('. ')}` : '',
+      activeDisadvantages.length ? `Disadvantages: ${activeDisadvantages.map((d) => (typeof d === 'string' ? d : d.title)).join('. ')}` : '',
+      activeWhoAvoid.length ? `Who should avoid: ${activeWhoAvoid.join('. ')}` : ''
+    ].filter(Boolean);
+    const utterance = new SpeechSynthesisUtterance(parts.join('. '));
     utterance.lang = localeFor[language] || 'en-US';
     const matchingVoice = window.speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith(utterance.lang.toLowerCase()));
     if (matchingVoice) utterance.voice = matchingVoice;
@@ -30,65 +117,283 @@ export default function AIAnalysisResults({ image, fileName, result, loading, er
     window.speechSynthesis.speak(utterance);
   };
 
+  const handleShare = () => {
+    if (!activeProduct) return;
+    const textToShare = `FoodLens Report for ${activeProduct.name}${activeProduct.brand ? ` (${activeProduct.brand})` : ''}: Health Score ${activeProduct.healthScore}/100.`;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(textToShare);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    }
+  };
+
+  const displayImage = image || activeProduct?.image || '';
+  const hasNutriScore = activeProduct?.nutriScore && ['A', 'B', 'C', 'D', 'E'].includes(activeProduct.nutriScore.toUpperCase());
+
   return (
-    <section className="max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-5">
-      <button onClick={onBack} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-stone-200 bg-white px-4 text-sm font-semibold text-stone-700 hover:bg-stone-50">
-        <ArrowLeft className="w-4 h-4"/> Back to products
-      </button>
+    <section className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6">
+      {/* Top toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-200/80">
+        <button
+          onClick={onBack}
+          className="inline-flex min-h-11 items-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 text-sm font-bold text-slate-800 shadow-sm hover:bg-stone-50 self-start"
+        >
+          <ArrowLeft className="w-4 h-4 text-brand-600" />
+          <span>Analyze Another Product</span>
+        </button>
 
-      <div className="grid gap-5 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-start">
-        <div className="rounded-3xl border border-stone-200 bg-white p-3 shadow-sm">
-          {image ? <img src={image} alt="Food product" className="w-full max-h-[55vh] rounded-2xl bg-stone-100 object-contain"/> : <div className="grid min-h-64 place-items-center rounded-2xl bg-stone-100 p-6 text-center text-sm text-stone-500">No product image is available in the food record.</div>}
-          <p className="px-2 pt-3 pb-1 text-xs font-medium text-stone-500 truncate">{fileName}</p>
-        </div>
+        {activeProduct && (
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={toggleSpeech}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-bold text-stone-700 hover:bg-stone-50"
+              aria-pressed={isSpeaking}
+            >
+              {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              <span>{isSpeaking ? 'Stop speaking' : 'Listen to report'}</span>
+            </button>
 
-        <div className="rounded-3xl border border-stone-200 bg-white p-5 sm:p-7 shadow-sm space-y-5 min-w-0">
-          <header className="flex items-start gap-3">
-            <div className="w-10 h-10 shrink-0 rounded-xl bg-brand-100 text-brand-700 flex items-center justify-center"><Sparkles className="w-5 h-5"/></div>
-            <div><h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">Food product report</h1><p className="mt-1 text-xs sm:text-sm text-stone-500">Product data record with linked web sources</p></div>
-          </header>
+            <button
+              onClick={() => setIsDuelOpen(true)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-3.5 text-xs font-bold text-white shadow-sm"
+            >
+              <Swords className="w-4 h-4" />
+              <span>Food Duel</span>
+            </button>
 
-          {loading && <div className="rounded-2xl bg-brand-50 border border-brand-100 p-5 flex gap-3 items-center text-sm text-brand-900"><LoaderCircle className="w-5 h-5 shrink-0 animate-spin"/><span>Reading the package and searching the web for matching product information…</span></div>}
+            <button
+              onClick={handleShare}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-brand-600" /> : <Share2 className="w-3.5 h-3.5 text-stone-400" />}
+              <span>{copied ? 'Copied!' : 'Share'}</span>
+            </button>
 
-          {error && <div role="alert" className="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-900 space-y-3"><p>{error}</p><button onClick={onRetry} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-rose-700 px-3 text-xs font-bold text-white hover:bg-rose-800"><Search className="w-4 h-4"/> Retry analysis</button></div>}
-
-          {result && <>
-            <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 sm:p-5 space-y-3" aria-labelledby="allergen-heading">
-              <h2 id="allergen-heading" className="flex items-center gap-2 text-sm font-extrabold text-amber-950"><AlertTriangle className="w-4 h-4 shrink-0"/> Allergen information</h2>
-              <div className="grid gap-3 sm:grid-cols-2 text-xs leading-5">
-                <div><p className="font-bold text-amber-950">Declared allergens</p><p className="text-amber-900" data-no-translate>{result.allergyCheck?.contains || 'Not readable or not found in the report.'}</p></div>
-                <div><p className="font-bold text-amber-950">Allergens in visible ingredients</p><p className="text-amber-900" data-no-translate>{result.allergyCheck?.fromIngredients || 'Not readable or not found in the report.'}</p></div>
-                <div><p className="font-bold text-amber-950">May contain / cross-contact</p><p className="text-amber-900" data-no-translate>{result.allergyCheck?.mayContain || 'Not readable or not found in the report.'}</p></div>
-                <div><p className="font-bold text-amber-950">Evidence and confidence</p><p className="text-amber-900" data-no-translate>{result.allergyCheck?.evidence || 'Unconfirmed. Check the package label.'}</p></div>
-              </div>
-              <p className="text-[11px] leading-5 text-amber-900">Do not use an unreadable label or missing database entry as proof that a product is allergen-free.</p>
-            </section>
-            <div className="flex justify-end">
-              <button onClick={toggleSpeech} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 text-xs font-bold text-stone-700 hover:bg-stone-50" aria-pressed={isSpeaking}>
-                {isSpeaking ? <VolumeX className="w-4 h-4"/> : <Volume2 className="w-4 h-4"/>}{isSpeaking ? 'Stop speaking' : 'Listen to report'}
-              </button>
-            </div>
-            <article data-no-translate className="text-sm leading-7 text-stone-700 space-y-4">
-              {result.report.split(/\n{2,}/).filter(Boolean).map((paragraph, index) => {
-                const clean = paragraph.replace(/^\s*#{1,6}\s*/, '');
-                const isHeading = /^\d+[.)]\s|^[A-Z][^\n]{0,75}:$/.test(clean);
-                return isHeading
-                  ? <h2 key={index} className="pt-1 text-sm font-extrabold text-slate-900">{clean}</h2>
-                  : <p key={index} className="whitespace-pre-wrap break-words">{clean}</p>;
-              })}
-            </article>
-            {!!result.sources?.length && <aside className="border-t border-stone-200 pt-4 space-y-2">
-              <h2 className="text-xs font-extrabold uppercase tracking-wide text-stone-500">Web sources</h2>
-              <ul className="space-y-2">{result.sources.map((source) => <li key={source.url}>
-                <a href={source.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-start gap-2 text-sm font-semibold text-brand-800 underline decoration-brand-300 underline-offset-2 hover:text-brand-950 break-all">
-                  <ExternalLink className="mt-1 w-3.5 h-3.5 shrink-0"/><span className="break-words">{source.title}</span>
-                </a>
-              </li>)}</ul>
-            </aside>}
-            <p className="text-[11px] leading-5 text-stone-500">AI interpretation can misread packaging or find a similar product. Confirm ingredients, allergens, and nutrition against the physical package and linked sources.</p>
-          </>}
-        </div>
+            <button
+              onClick={() => window.print()}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+            >
+              <Printer className="w-3.5 h-3.5 text-stone-400" />
+              <span className="hidden sm:inline">Print</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Loading notice (when not covered by ScanningOverlay) */}
+      {loading && (
+        <div className="rounded-2xl bg-brand-50 border border-brand-200 p-5 flex gap-3 items-center text-sm text-brand-900">
+          <LoaderCircle className="w-5 h-5 shrink-0 animate-spin" />
+          <span>Analyzing packaging, allergens, nutrients, and web sources…</span>
+        </div>
+      )}
+
+      {/* Friendly error notice (still shows fallback OFF data below when available) */}
+      {error && (
+        <div role="alert" className="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <p className="font-bold">{error}</p>
+            {activeProduct && (
+              <p className="text-xs text-rose-800">Showing available Open Food Facts product data below.</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {onScanBarcode && (
+              <button onClick={onScanBarcode} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-brand-700 px-3.5 text-xs font-bold text-white hover:bg-brand-800">
+                <Barcode className="w-3.5 h-3.5" /><span>Scan barcode</span>
+              </button>
+            )}
+            {onRetry && (
+              <button
+                onClick={onRetry}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 text-xs font-bold text-white hover:bg-rose-800"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Retry analysis</span>
+              </button>
+            )}
+            {onRejectProduct && (
+              <button
+                onClick={() => onRejectProduct(activeProduct?.name || '')}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-rose-300 bg-white px-3.5 text-xs font-bold text-rose-900 hover:bg-rose-100"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Search manually</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+          {activeProduct?.healthScore != null && (
+        <>
+          {/* Product Confirmation Bar */}
+          <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-800">
+              <HelpCircle className="w-4 h-4 text-brand-600 shrink-0" />
+              <span>Is this the correct product?</span>
+              {confirmed && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                  <Check className="w-3 h-3" />
+                  <span>Confirmed</span>
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmed(true)}
+                className={`min-h-9 px-3.5 rounded-xl text-xs font-bold border transition-all ${
+                  confirmed
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                }`}
+              >
+                Yes, correct
+              </button>
+              {onRejectProduct && (
+                <button
+                  type="button"
+                  onClick={() => onRejectProduct(activeProduct.name || '')}
+                  className="min-h-9 px-3.5 rounded-xl text-xs font-bold bg-stone-100 text-stone-800 border border-stone-200 hover:bg-stone-200 transition-all"
+                >
+                  No, pick another product
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 1. Product Identification Card */}
+          <div className="bg-white rounded-[32px] border border-stone-200/90 shadow-md p-6 sm:p-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              <div className="lg:col-span-4 flex justify-center">
+                <div className="relative w-full max-w-[280px] aspect-square rounded-3xl overflow-hidden bg-stone-100 border border-stone-200/90 shadow-inner">
+                  {displayImage ? (
+                    <img src={displayImage} alt={activeProduct.name} className="w-full h-full object-contain bg-stone-100" />
+                  ) : (
+                    <div className="grid h-full w-full place-items-center p-6 text-center text-xs text-stone-500">
+                      No product image available.
+                    </div>
+                  )}
+                  {activeProduct.servingSize && (
+                    <span data-no-translate className="absolute bottom-3 left-3 bg-black/65 backdrop-blur-md text-white text-[11px] font-semibold px-2.5 py-1 rounded-xl">
+                      Serving: {activeProduct.servingSize}
+                    </span>
+                  )}
+                  {activeProduct.barcode && (
+                    <span data-no-translate className="absolute top-3 left-3 bg-white/90 backdrop-blur-md text-slate-800 text-[10px] font-mono px-2 py-0.5 rounded-lg border border-stone-200 flex items-center gap-1">
+                      <Barcode className="w-3 h-3 text-stone-500" />
+                      {activeProduct.barcode}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 space-y-3.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-brand-50 text-brand-800 border border-brand-200">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Product Identification</span>
+                  </span>
+                  {activeProduct.netWeight && activeProduct.netWeight !== 'Not listed' && (
+                    <span data-no-translate className="text-xs font-semibold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-full">
+                      {activeProduct.netWeight}
+                    </span>
+                  )}
+                </div>
+
+                <div>
+                  {activeProduct.brand && (
+                    <p data-no-translate className="text-sm font-bold text-brand-700 tracking-wide uppercase">
+                      {activeProduct.brand}
+                    </p>
+                  )}
+                  <h1 data-no-translate className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-snug mt-1">
+                    {activeProduct.name}
+                  </h1>
+                  {fileName && (
+                    <p data-no-translate className="text-xs text-stone-400 mt-1 truncate">{fileName}</p>
+                  )}
+                </div>
+
+                {activeProduct.summary && (
+                  <p data-no-translate className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                    {activeProduct.summary}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-4 flex-wrap pt-1">
+                  {hasNutriScore && <NutriScoreBadge score={activeProduct.nutriScore} />}
+                  <span className="text-xs font-semibold text-stone-500 border border-stone-200 bg-stone-50 px-2.5 py-1 rounded-xl">
+                    Not medical advice.
+                  </span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-3 flex justify-center">
+                <div className="w-full max-w-xs">
+                  <HealthScoreGauge score={activeProduct.healthScore} rating={activeProduct.healthRating} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Allergens (Highest Priority - TOP above nutrients) */}
+          <AllergenSection allergens={activeAllergens} allergyAlert={activeAlert} />
+
+          {/* Personal Dietary Goals Bar */}
+          <DietaryProfileBar
+            selectedPrefs={selectedDietaryPrefs}
+            onTogglePref={onToggleDietaryPref}
+            currentProduct={activeProduct}
+          />
+
+          {/* 3. Nutrients */}
+          <NutritionFacts product={activeProduct} />
+
+          {/* 4. Advantages & Disadvantages */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+            <AdvantagesCard advantages={activeAdvantages} />
+            <DisadvantagesCard disadvantages={activeDisadvantages} whoShouldAvoid={activeWhoAvoid} />
+          </div>
+
+          {/* 5. Web Sources */}
+          <aside className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm space-y-3">
+            <h2 className="text-sm font-extrabold uppercase tracking-wide text-slate-900">Sources & Verification</h2>
+            {safeSources.length > 0 ? (
+              <ul className="space-y-2">
+                {safeSources.map((source) => (
+                  <li key={source.url}>
+                    <a
+                      href={source.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex max-w-full items-start gap-2 text-sm font-semibold text-brand-800 underline decoration-brand-300 underline-offset-2 hover:text-brand-950 break-all"
+                    >
+                      <ExternalLink className="mt-1 w-3.5 h-3.5 shrink-0" />
+                      <span data-no-translate className="break-words">{source.title || source.url}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-stone-500">No external web source URLs were returned for this product.</p>
+            )}
+            <p className="text-xs text-stone-500 pt-2 border-t border-stone-100">
+              Not medical advice. Always verify ingredients, allergens, and nutrition facts on the physical package label.
+            </p>
+          </aside>
+
+          {/* Food Duel Modal */}
+          <FoodDuelModal
+            isOpen={isDuelOpen}
+            onClose={() => setIsDuelOpen(false)}
+            productA={activeProduct}
+            allProducts={allProducts}
+            onSelectForView={onSwitchProduct}
+          />
+        </>
+      )}
     </section>
   );
 }

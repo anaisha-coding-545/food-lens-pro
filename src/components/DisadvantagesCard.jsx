@@ -10,7 +10,7 @@ import {
   XCircle
 } from 'lucide-react';
 
-export default function DisadvantagesCard({ disadvantages = [] }) {
+export default function DisadvantagesCard({ disadvantages = [], whoShouldAvoid = [] }) {
   const getSeverityBadge = (severity) => {
     switch (severity) {
       case 'high':
@@ -72,12 +72,13 @@ export default function DisadvantagesCard({ disadvantages = [] }) {
       {/* List of disadvantages */}
       <div className="space-y-3.5">
         {disadvantages.length === 0 ? (
-          <div className="p-6 text-center rounded-2xl bg-emerald-50/50 border border-emerald-100">
-            <p className="text-sm font-semibold text-emerald-800">No major nutritional disadvantages detected!</p>
-            <p className="text-xs text-emerald-600 mt-1">This item contains clean and balanced ingredients.</p>
+          <div className="p-5 text-center rounded-2xl bg-stone-50 border border-stone-200/80">
+            <p className="text-xs font-medium text-stone-500">No specific nutritional disadvantages were reported in this record.</p>
           </div>
         ) : (
-          disadvantages.map((item, index) => {
+          disadvantages.map((rawItem, index) => {
+            const isString = typeof rawItem === 'string';
+            const item = isString ? { title: rawItem, description: '', severity: 'medium', category: '' } : (rawItem || {});
             const badge = getSeverityBadge(item.severity);
             
             return (
@@ -91,7 +92,7 @@ export default function DisadvantagesCard({ disadvantages = [] }) {
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <h4 className="text-sm font-bold text-slate-900 group-hover:text-rose-950 transition-colors">
+                    <h4 {...(isString ? { 'data-no-translate': true } : {})} className="text-sm font-bold text-slate-900 group-hover:text-rose-950 transition-colors">
                       {item.title}
                     </h4>
                     
@@ -107,15 +108,32 @@ export default function DisadvantagesCard({ disadvantages = [] }) {
                     </span>
                   </div>
                   
-                  <p className="text-xs text-stone-600 leading-relaxed font-normal">
-                    {item.description}
-                  </p>
+                  {item.description && (
+                    <p className="text-xs text-stone-600 leading-relaxed font-normal">
+                      {item.description}
+                    </p>
+                  )}
                 </div>
               </div>
             );
           })
         )}
       </div>
+
+      {/* Who should avoid section */}
+      {whoShouldAvoid.length > 0 && (
+        <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-2">
+          <h4 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-950">
+            <AlertOctagon className="w-4 h-4 text-amber-700 flex-shrink-0" />
+            Who should avoid or limit
+          </h4>
+          <ul className="space-y-1.5 text-xs text-amber-950 list-disc pl-5">
+            {whoShouldAvoid.map((entry, idx) => (
+              <li key={idx} data-no-translate>{entry}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Summary note */}
       <div className="mt-5 pt-4 border-t border-rose-50 flex items-center gap-2 text-xs text-rose-700 font-medium">

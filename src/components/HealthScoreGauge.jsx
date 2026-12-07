@@ -3,11 +3,12 @@ import { Award, ShieldAlert, AlertTriangle, CheckCircle2, Info } from 'lucide-re
 
 export default function HealthScoreGauge({ score, rating, size = 'default' }) {
   const [animatedScore, setAnimatedScore] = useState(0);
+  const hasScore = Number.isFinite(score);
 
   // Smooth count up animation
   useEffect(() => {
     let start = 0;
-    const end = Math.min(100, Math.max(0, score));
+    const end = hasScore ? Math.min(100, Math.max(0, score)) : 0;
     const duration = 1200;
     const stepTime = Math.max(10, Math.floor(duration / (end || 1)));
     
@@ -23,7 +24,15 @@ export default function HealthScoreGauge({ score, rating, size = 'default' }) {
     }, stepTime);
 
     return () => clearInterval(timer);
-  }, [score]);
+  }, [score, hasScore]);
+
+  if (!hasScore) return (
+    <div className="flex min-h-48 flex-col items-center justify-center rounded-3xl border border-stone-200 bg-white p-6 text-center shadow-sm">
+      <span className="text-xs font-bold uppercase tracking-wider text-stone-500">Food Health Score</span>
+      <span className="mt-4 text-xl font-extrabold text-stone-500">Not enough data</span>
+      <span className="mt-1 text-xs text-stone-400">Nutrition information is unavailable.</span>
+    </div>
+  );
 
   // Determine color scheme based on score
   const getTheme = (val) => {

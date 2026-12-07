@@ -2,22 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { Sparkles, Scan, CheckCircle2, ShieldCheck, Cpu } from 'lucide-react';
 import { soundFX } from '../utils/audio';
 
-export default function ScanningOverlay({ imageUrl, onComplete }) {
+export default function ScanningOverlay({ imageUrl, onComplete, isWaiting = false }) {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [progressPercent, setProgressPercent] = useState(15);
 
   const steps = [
     { label: "Scanning food packaging & contours...", detail: "Computer vision boundary detection" },
-    { label: "Extracting nutrition label & ingredient list...", detail: "High-accuracy optical text recognition" },
-    { label: "Checking sodium, sugars, palm oil & additives...", detail: "Cross-referencing food database & NOVA levels" },
-    { label: "Synthesizing health score & verdict...", detail: "Generating comprehensive FoodLens report" },
+    { label: "Checking allergens & nutrition label...", detail: "Matching personal allergy profile & Open Food Facts" },
+    { label: "Searching web sources for verification...", detail: "Analyzing pros, cons, and dietary notes" },
+    { label: "Synthesizing FoodLens report...", detail: "Preparing complete safety & nutrition view" },
   ];
 
   useEffect(() => {
-    // Play initial scan beep
     soundFX.playScanBeep();
 
-    // Step transitions
     const stepInterval = setInterval(() => {
       setCurrentStepIndex((prev) => {
         if (prev < steps.length - 1) {
@@ -26,31 +24,33 @@ export default function ScanningOverlay({ imageUrl, onComplete }) {
         }
         return prev;
       });
-    }, 550);
+    }, isWaiting ? 1200 : 550);
 
-    // Continuous progress bar
     const progressInterval = setInterval(() => {
       setProgressPercent((prev) => {
-        if (prev >= 100) {
-          clearInterval(progressInterval);
-          return 100;
+        const cap = isWaiting ? 92 : 100;
+        if (prev >= cap) {
+          if (!isWaiting) clearInterval(progressInterval);
+          return cap;
         }
-        return prev + 4;
+        return Math.min(cap, prev + (isWaiting ? 3 : 4));
       });
-    }, 70);
+    }, isWaiting ? 180 : 70);
 
-    // Complete trigger
-    const finishTimeout = setTimeout(() => {
-      soundFX.playSuccessChime();
-      onComplete();
-    }, 2200);
+    let finishTimeout;
+    if (!isWaiting && typeof onComplete === 'function') {
+      finishTimeout = setTimeout(() => {
+        soundFX.playSuccessChime();
+        onComplete();
+      }, 2200);
+    }
 
     return () => {
       clearInterval(stepInterval);
       clearInterval(progressInterval);
-      clearTimeout(finishTimeout);
+      if (finishTimeout) clearTimeout(finishTimeout);
     };
-  }, [onComplete]);
+  }, [onComplete, isWaiting]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-300">
@@ -61,12 +61,16 @@ export default function ScanningOverlay({ imageUrl, onComplete }) {
         <div className="absolute -bottom-20 -right-20 w-44 h-44 bg-teal-500/20 rounded-full blur-3xl pointer-events-none" />
 
         {/* Product preview with scanner beam */}
-        <div className="relative w-44 h-44 mx-auto rounded-2xl overflow-hidden border-2 border-brand-500/60 shadow-lg shadow-brand-500/20 mb-6 bg-black">
-          <img 
-            src={imageUrl} 
-            alt="Scanning food" 
-            className="w-full h-full object-cover filter brightness-90 contrast-105"
-          />
+        <div className="relative w-44 h-44 mx-auto rounded-2xl overflow-hidden border-2 border-brand-500/60 shadow-lg shadow-brand-500/20 mb-6 bg-black flex items-center justify-center">
+          {imageUrl ? (
+            <img 
+              src={imageUrl} 
+              alt="Scanning food" 
+              className="w-full h-full object-cover filter brightness-90 contrast-105"
+            />
+          ) : (
+            <Scan className="w-12 h-12 text-brand-400 animate-pulse" />
+          )}
           {/* Laser beam overlay */}
           <div className="absolute inset-0 bg-gradient-to-b from-transparent via-brand-400/25 to-brand-500/10 pointer-events-none" />
           <div className="absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-brand-400 to-transparent laser-scanner shadow-[0_0_15px_#10B981]" />
