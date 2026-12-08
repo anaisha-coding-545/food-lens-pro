@@ -171,17 +171,48 @@ function extractOffNutrients(offProduct) {
     sugar_g: metric('sugars_100g') ?? toFiniteOrNull(r.sugars),
     fiber_g: metric('fiber_100g') ?? toFiniteOrNull(r.fiber),
     protein_g: metric('proteins_100g') ?? toFiniteOrNull(r.protein),
-    salt_g: metric('salt_100g') ?? saltFromSodium
+    salt_g: metric('salt_100g') ?? saltFromSodium,
+    sodium_mg: metric('sodium_100g') == null ? (toFiniteOrNull(r.sodium) ?? null) : metric('sodium_100g') * 1000
   };
 }
 
-function mergeProductAnalysis(aiData, offProduct, userAllergies) {
-  const nutrientKeys = ['calories_kcal', 'fat_g', 'saturated_fat_g', 'carbs_g', 'sugar_g', 'fiber_g', 'protein_g', 'salt_g'];
-  const aiNutrients = aiData?.nutrients_per_100g || {};
+function extractPackageLabelNutrients(rawText) {
+  const text = String(rawText || '').replace(/,/g, '').toLowerCase();
+  if (!/per\s*100\s*g|per\s*100g|100\s*g\s*:/i.test(text)) return {};
+  const patterns = {
+    calories_kcal: /(?:energy|calories)[^\d]{0,24}(\d+(?:\.\d+)?)\s*kcal/i,
+    fat_g: /(?:total\s+fat|\bfat\b)[^\d]{0,24}(\d+(?:\.\d+)?)\s*g/i,
+    saturated_fat_g: /(?:saturated\s+fat|sat(?:urated)?\.?\s*fat)[^\d]{0,24}(\d+(?:\.\d+)?)\s*g/i,
+    carbs_g: /(?:total\s+carbohydrate|carbohydrates?)[^\d]{0,24}(\d+(?:\.\d+)?)\s*g/i,
+    sugar_g: /(?:total\s+sugars?|sugars?)(?!\s+added)[^\d]{0,24}(\d+(?:\.\d+)?)\s*g/i,
+    fiber_g: /(?:dietary\s+fibre|dietary\s+fiber|fibre|fiber)[^\d]{0,24}(\d+(?:\.\d+)?)\s*g/i,
+    protein_g: /(?:protein)[^\d]{0,24}(\d+(?:\.\d+)?)\s*g/i,
+    salt_g: /(?:salt)[^\d]{0,24}(\d+(?:\.\d+)?)\s*g/i,
+    sodium_mg: /(?:sodium)[^\d]{0,24}(\d+(?:\.\d+)?)\s*mg/i
+  };
+  return Object.fromEntries(Object.entries(patterns).flatMap(([key, regex]) => {
+    const value = Number(text.match(regex)?.[1]);
+    return Number.isFinite(value) ? [[key, value]] : [];
+  }));
+}
+
+function mergeProductAnalysis(aiData, offProduct, userAllergies, { hasPackageImage = false } = {}) {
+  const nutrientKeys = ['calories_kcal', 'fat_g', 'saturated_fat_g', 'carbs_g', 'sugar_g', 'fiber_g', 'protein_g', 'salt_g', 'sodium_mg'];
+  const nutrientLabels = { calories_kcal: 'Energy', fat_g: 'Total fat', saturated_fat_g: 'Saturated fat', carbs_g: 'Carbohydrates', sugar_g: 'Sugars', fiber_g: 'Fibre', protein_g: 'Protein', salt_g: 'Salt', sodium_mg: 'Sodium' };
+  const labelNutrients = hasPackageImage ? extractPackageLabelNutrients(aiData?.nutrition_label_text) : {};
   const offNutrients = offProduct ? extractOffNutrients(offProduct) : {};
   const nutrients_per_100g = {};
+  const nutrition_sources = {};
+  const nutrition_conflicts = [];
   for (const key of nutrientKeys) {
-    nutrients_per_100g[key] = offNutrients[key] != null ? offNutrients[key] : toFiniteOrNull(aiNutrients[key]);
+    const labelValue = toFiniteOrNull(labelNutrients[key]);
+    const offValue = toFiniteOrNull(offNutrients[key]);
+    const useLabel = hasPackageImage && labelValue != null;
+    nutrients_per_100g[key] = useLabel ? labelValue : offValue ?? labelValue;
+    if (nutrients_per_100g[key] != null) nutrition_sources[key] = useLabel ? 'package_image_ocr' : offValue != null ? 'open_food_facts' : 'package_image_ocr';
+    if (hasPackageImage && labelValue != null && offValue != null && Math.abs(labelValue - offValue) > Math.max(0.5, Math.abs(offValue) * 0.05)) {
+      nutrition_conflicts.push({ nutrient: nutrientLabels[key], label_value: labelValue, open_food_facts_value: offValue, unit: key === 'calories_kcal' ? 'kcal/100g' : key === 'sodium_mg' ? 'mg/100g' : 'g/100g' });
+    }
   }
 
   const offContains = dedupeStrings((offProduct?.allergens_tags || []).map(canonicalizeAllergen));
@@ -227,6 +258,19 @@ function mergeProductAnalysis(aiData, offProduct, userAllergies) {
   return {
     name: String(aiData?.name || '').trim() || String(offProduct?.name || offProduct?.product_name || 'Unidentified food product'),
     brand: String(aiData?.brand || '').trim() || String(offProduct?.brand || offProduct?.brands || ''),
+    product: String(aiData?.product || '').trim(),
+    variant: String(aiData?.variant || '').trim(),
+    category: String(aiData?.category || '').trim(),
+    package_type: String(aiData?.package_type || '').trim(),
+    net_weight: String(aiData?.net_weight || '').trim() || String(offProduct?.netWeight || offProduct?.quantity || ''),
+    barcode: String(aiData?.barcode || '').replace(/\D/g, '').slice(0, 14),
+    ingredients_text: String(aiData?.ingredients_text || '').trim(),
+    nutrition_label_text: String(aiData?.nutrition_label_text || '').trim(),
+    nutrition_sources,
+    nutrition_conflicts,
+    identified: aiData?.identified !== false,
+    identification_confidence: ['high', 'medium', 'low'].includes(aiData?.identification_confidence) ? aiData.identification_confidence : 'medium',
+    data_sources: { product: offProduct ? 'open_food_facts' : 'package_image_ai', nutrition: offProduct ? 'open_food_facts' : 'package_image_ai' },
     serving_size: String(aiData?.serving_size || '').trim() || String(offProduct?.raw_serving_size || offProduct?.servingSize || ''),
     nutrients_per_100g,
     allergens: {
@@ -290,18 +334,19 @@ async function analyzeProduct(req, res) {
   } : null;
 
   const promptText = [
-    `Analyze this food product and use web_search to verify ingredients, nutrition per 100g, allergens, health advantages, health disadvantages, and who should avoid it.`,
-    offSummary ? `Open Food Facts record (treat as authoritative for listed fields): ${JSON.stringify(offSummary)}` : 'No Open Food Facts record was matched; identify the product from the image and web search.',
+    `First identify the visible package and transcribe only legible package information. Then analyze the food. Separate package/OFF facts from interpretation.`,
+    offSummary ? `Open Food Facts record (treat as authoritative for listed fields): ${JSON.stringify(offSummary)}` : 'No Open Food Facts record was matched; identify the visible product and transcribe its package label. The caller will search Open Food Facts after identification.',
     `Reply ONLY with a single valid JSON object (no markdown fences, no commentary) matching this exact shape:`,
-    `{"name":"","brand":"","serving_size":"","nutrients_per_100g":{"calories_kcal":null,"fat_g":null,"saturated_fat_g":null,"carbs_g":null,"sugar_g":null,"fiber_g":null,"protein_g":null,"salt_g":null},"allergens":{"contains":[],"may_contain":[],"source":"label|open_food_facts|web|unknown","confidence":"high|medium|low"},"advantages":[],"disadvantages":[],"who_should_avoid":[],"sources":[{"title":"","url":""}]}`,
+    `{"name":"","brand":"","product":"","variant":"","category":"","package_type":"","net_weight":"","barcode":"","ingredients_text":"","nutrition_label_text":"","identification_confidence":"high|medium|low","identified":true,"serving_size":"","nutrients_per_100g":{"calories_kcal":null,"fat_g":null,"saturated_fat_g":null,"carbs_g":null,"sugar_g":null,"fiber_g":null,"protein_g":null,"salt_g":null,"sodium_mg":null},"allergens":{"contains":[],"may_contain":[],"source":"label|open_food_facts|web|unknown","confidence":"high|medium|low"},"advantages":[],"disadvantages":[],"who_should_avoid":[],"sources":[{"title":"","url":""}]}`,
     `Strict rules:`,
-    `1. Use null for any nutrient not reliably found. NEVER guess numbers.`,
+    `1. Use null for any nutrient not explicitly transcribed from the package or present in the supplied Open Food Facts record. NEVER derive or guess nutrition numbers from web pages, product type, typical recipes, or another package variant. Keep sodium_mg separate from salt_g; only report the field and unit shown on the label.`,
+    `1a. When a package image is supplied, transcribe the full visible nutrition table into nutrition_label_text, including whether values are per 100 g or per serving. Only put a per-100-g amount in nutrients_per_100g when that same value is visibly transcribed.`,
     `2. In allergens.contains and allergens.may_contain, ONLY use canonical names from this exact list: ${CANONICAL_ALLERGENS.join(', ')}.`,
     `3. NEVER claim or imply a product is allergen-free or safe for allergies.`,
     `4. If ingredients or label text are unreadable or uncertain, set allergens.confidence to "low".`,
     `5. Write all human-readable text (name, brand, serving_size, advantages, disadvantages, who_should_avoid, sources.title) in ${langName}. Keep JSON keys, allergens.source, allergens.confidence, and canonical allergen names in English.`,
-    `6. If the product cannot be identified, clearly state that it could not be identified in "name" (in ${langName}).`,
-    `7. Include verifiable http/https URLs in "sources" from your web search.`
+    `6. Identify only details supported by the image or OFF record; leave unknown text fields empty, use null for missing numbers, and set identified=false when uncertain. Never invent nutrition values.`,
+    `7. Do not claim web verification. Include only supplied product-record URLs in sources when available.`
   ].join('\n');
 
   const contentParts = [{ type: 'input_text', text: promptText }];
@@ -310,7 +355,7 @@ async function analyzeProduct(req, res) {
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30_000);
+  const timeoutId = setTimeout(() => controller.abort(), 60_000);
 
   try {
     const upstream = await fetch('https://api.openai.com/v1/responses', {
@@ -319,7 +364,6 @@ async function analyzeProduct(req, res) {
       signal: controller.signal,
       body: JSON.stringify({
         model: process.env.OPENAI_MODEL || 'gpt-6.2-astra',
-        tools: [{ type: 'web_search' }],
         input: [{ role: 'user', content: contentParts }]
       })
     });
@@ -346,12 +390,12 @@ async function analyzeProduct(req, res) {
       aiData.sources = [...(Array.isArray(aiData.sources) ? aiData.sources : []), ...annotationSources];
     }
 
-    const merged = mergeProductAnalysis(aiData, offProduct || null, safeAllergies);
+    const merged = mergeProductAnalysis(aiData, offProduct || null, safeAllergies, { hasPackageImage: Boolean(imageDataUrl) });
     return sendJson(res, 200, merged);
   } catch (error) {
     console.error('Product analysis request failed:', error.name, error.message);
     if (error.name === 'AbortError' || error.name === 'TimeoutError') {
-      return sendJson(res, 504, { error: 'Product analysis timed out after 30 seconds. Please try again.' });
+      return sendJson(res, 504, { error: 'Product analysis timed out after 60 seconds. Please try again.' });
     }
     return sendJson(res, 502, { error: error.message || 'Could not complete product analysis.' });
   } finally {

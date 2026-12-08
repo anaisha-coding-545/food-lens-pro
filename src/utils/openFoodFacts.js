@@ -200,11 +200,11 @@ const number = (...values) => {
     const parsed = Number.parseFloat(value);
     if (Number.isFinite(parsed)) return parsed;
   }
-  return 0;
+  return null;
 };
 
-const g = (value) => `${number(value).toFixed(1)}g`;
-const color = (value, low, high) => value <= low ? 'green' : value <= high ? 'amber' : 'red';
+const g = (value) => number(value) == null ? 'N/A' : `${number(value).toFixed(1)}g`;
+const color = (value, low, high) => value == null ? 'unknown' : value <= low ? 'green' : value <= high ? 'amber' : 'red';
 
 export function mapOffProduct(p, language = 'en') {
   const n = p.nutriments || {};
@@ -227,9 +227,10 @@ export function mapOffProduct(p, language = 'en') {
   const sugars = number(n.sugars_100g);
   const fat = number(n.fat_100g);
   const satFat = number(n['saturated-fat_100g']);
-  const sodium = number(n.sodium_100g) * 1000;
+  const sodiumValue = number(n.sodium_100g);
+  const sodium = sodiumValue == null ? null : sodiumValue * 1000;
   const grade = (p.nutriscore_grade || p.nutrition_grades || '').toUpperCase();
-  const score = ({ A: 90, B: 78, C: 62, D: 42, E: 24 })[grade] || Math.max(20, Math.min(90, Math.round(75 - sugars * 1.5 - sodium / 100 + fiber * 2)));
+  const score = computeScoreFrom100g({ calories_kcal: calories, sugar_g: sugars, saturated_fat_g: satFat, salt_g: metric('salt_100g') ?? (sodiumValue == null ? null : sodiumValue * 2.5), fiber_g: fiber, protein_g: protein });
   const ingredients = (p.ingredients || []).map((item) => ({
     name: item.text || item.id || 'Ingredient',
     status: 'moderate',
@@ -242,19 +243,19 @@ export function mapOffProduct(p, language = 'en') {
     satFat: color(satFat, 1.5, 5), sugars: color(sugars, 5, 22.5), salt: color(sodium, 120, 600)
   };
   const nutrition = {
-    calories, caloriesDaily: Math.round(calories / 20), protein: g(protein), proteinDaily: Math.round(protein * 2),
-    carbs: g(carbs), carbsDaily: Math.round(carbs / 2.75), dietaryFiber: g(fiber), fiberDaily: Math.round(fiber * 2.8),
-    sugars: g(sugars), sugarsDaily: Math.round(sugars * 4), addedSugars: g(n['added-sugars_100g']),
-    totalFat: g(fat), fatDaily: Math.round(fat * 1.3), saturatedFat: g(satFat), satFatDaily: Math.round(satFat * 5),
-    sodium: `${Math.round(sodium)}mg`, sodiumDaily: Math.round(sodium / 23), potassium: g(n.potassium_100g),
+    calories, caloriesDaily: calories == null ? null : Math.round(calories / 20), protein: g(protein), proteinDaily: protein == null ? null : Math.round(protein * 2),
+    carbs: g(carbs), carbsDaily: carbs == null ? null : Math.round(carbs / 2.75), dietaryFiber: g(fiber), fiberDaily: fiber == null ? null : Math.round(fiber * 2.8),
+    sugars: g(sugars), sugarsDaily: sugars == null ? null : Math.round(sugars * 4), addedSugars: g(n['added-sugars_100g']),
+    totalFat: g(fat), fatDaily: fat == null ? null : Math.round(fat * 1.3), saturatedFat: g(satFat), satFatDaily: satFat == null ? null : Math.round(satFat * 5),
+    sodium: sodium == null ? 'N/A' : `${Math.round(sodium)}mg`, sodiumDaily: sodium == null ? null : Math.round(sodium / 23), potassium: g(n.potassium_100g),
     calcium: g(n.calcium_100g), iron: g(n.iron_100g)
   };
   return {
     id: `off-${p.code || Date.now()}`, barcode: p.code || '', name: p[`product_name_${language}`] || p.product_name || p.product_name_en || 'Unnamed product',
     brand: p.brands || 'Brand not listed', category: (p.categories_tags || []).slice(-1)[0]?.replace(/^en:/, '') || 'Packaged food',
     servingSize: p.serving_size || '100g', raw_serving_size: p.serving_size || '', servingsPerPack: 1, netWeight: p.quantity || 'Not listed',
-    image: p.image_front_url || p.image_url || '', healthScore: score,
-    healthRating: score >= 75 ? 'Good' : score >= 50 ? 'Average' : 'Poor', nutriScore: grade || '—',
+    image: p.image_front_url || p.image_url || '', healthScore: score, healthScoreBasis: score == null ? '' : 'FoodLens estimate from reported energy, sugars, saturated fat, and salt; partial fibre/protein data may adjust it. Not an official Nutri-Score.',
+    healthRating: score == null ? 'Unavailable' : score >= 75 ? 'Good' : score >= 50 ? 'Average' : 'Poor', nutriScore: grade || '—',
     trafficLight, dietarySuitability: [p.ingredients_analysis_tags || []].flat().map((x) => x.split(':').pop()).filter(Boolean),
     allergens: (p.allergens_tags?.length
       ? p.allergens_tags.map((x) => x.replace(/^[a-z]{2}:/, '').replace(/-/g, ' '))
@@ -346,7 +347,9 @@ function buildTrafficLightFrom100g(n100 = {}) {
 
 function buildLegacyNutritionFrom100g(n100 = {}) {
   const fmt = (val, unit = 'g') => (val == null || !Number.isFinite(val) ? 'N/A' : `${Number(val).toFixed(1)}${unit}`);
-  const sodiumMg = n100.salt_g != null && Number.isFinite(n100.salt_g) ? Math.round(n100.salt_g * 400) : null;
+  const sodiumMg = n100.sodium_mg != null && Number.isFinite(n100.sodium_mg)
+    ? Math.round(n100.sodium_mg)
+    : n100.salt_g != null && Number.isFinite(n100.salt_g) ? Math.round(n100.salt_g * 400) : null;
   return {
     calories: n100.calories_kcal != null && Number.isFinite(n100.calories_kcal) ? Math.round(n100.calories_kcal) : null,
     caloriesDaily: n100.calories_kcal != null ? Math.round(n100.calories_kcal / 20) : null,
@@ -371,13 +374,17 @@ function buildLegacyNutritionFrom100g(n100 = {}) {
 }
 
 function computeScoreFrom100g(n100 = {}, offProduct) {
-  if (offProduct?.healthScore != null) return offProduct.healthScore;
-  const cal = n100.calories_kcal;
-  const sugar = n100.sugar_g;
-  const salt = n100.salt_g;
-  const fiber = n100.fiber_g;
-  if (cal == null && sugar == null && salt == null && fiber == null) return null;
-  return Math.max(20, Math.min(90, Math.round(75 - (sugar || 0) * 1.5 - (salt || 0) * 4 + (fiber || 0) * 2)));
+  const keys = ['calories_kcal', 'sugar_g', 'saturated_fat_g', 'salt_g'];
+  if (!keys.every((key) => Number.isFinite(n100[key]))) return null;
+  const penalty = Math.min(n100.calories_kcal / 900, 1) * 20
+    + Math.min(n100.sugar_g / 45, 1) * 20
+    + Math.min(n100.saturated_fat_g / 10, 1) * 20
+    + Math.min(n100.salt_g / 2, 1) * 20;
+  const benefitInputs = [['fiber_g', 10], ['protein_g', 20]].filter(([key]) => Number.isFinite(n100[key]));
+  const benefit = benefitInputs.length
+    ? benefitInputs.reduce((total, [key, threshold]) => total + Math.min(n100[key] / threshold, 1) * (10 / benefitInputs.length), 0)
+    : 0;
+  return Math.max(0, Math.min(100, Math.round(100 - penalty + benefit)));
 }
 
 export async function analyzeProductWithApi({ imageDataUrl, offProduct, userAllergies = [], language = 'en', signal }) {
@@ -397,19 +404,58 @@ export async function analyzeProductWithApi({ imageDataUrl, offProduct, userAlle
   });
   } catch (error) {
     console.error('[FoodLens] /api/analyze-product request failed:', error);
-    throw new Error('We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name.');
+    throw error;
   }
   console.info(`[FoodLens] /api/analyze-product response: ${response.status}`);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     console.error('[FoodLens] Product analysis API error:', response.status, payload?.error || 'No details');
-    throw new Error('We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name.');
+    throw new Error(payload?.error || `Product analysis failed (${response.status}).`);
   }
   return payload;
 }
 
+const normalizeMatchText = (value = '') => String(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function similarity(a, b) {
+  const left = [...new Set(normalizeMatchText(a).split(' ').filter(Boolean))];
+  const right = new Set(normalizeMatchText(b).split(' ').filter(Boolean));
+  if (!left.length || !right.size) return 0;
+  return left.filter((word) => right.has(word)).length / left.length;
+}
+
+export function matchProductResults(results = [], identity = {}) {
+  const brand = identity.brand || '';
+  const name = identity.name || '';
+  const variant = identity.variant || '';
+  return results.map((product) => {
+    if (identity.barcode && product.barcode && String(identity.barcode).replace(/\D/g, '') === String(product.barcode).replace(/\D/g, '')) return { product, confidence: 1 };
+    const brandScore = brand ? similarity(brand, product.brand) : 0.5;
+    const nameScore = Math.max(
+      similarity(name, product.name),
+      similarity(`${variant} ${identity.product || ''}`, product.name),
+      similarity(identity.product || '', product.name)
+    );
+    const variantScore = variant ? similarity(variant, `${product.name} ${product.summary}`) : 0.5;
+    return { product, confidence: Math.round((brandScore * 0.3 + nameScore * 0.55 + variantScore * 0.15) * 100) / 100 };
+  }).filter((match) => match.confidence >= (brand ? 0.55 : 0.65)).sort((a, b) => b.confidence - a.confidence)[0] || null;
+}
+
 export function buildAnalyzedProduct({ analysis, offProduct, image, fileName, language = 'en', userAllergies = [] }) {
-  const n100 = analysis?.nutrients_per_100g || {};
+  const aiNutrients = analysis?.nutrients_per_100g || {};
+  const reported = offProduct?.reportedNutrition || {};
+  const database = {
+    calories_kcal: reported.energyKcal, fat_g: reported.fat, saturated_fat_g: reported.saturatedFat,
+    carbs_g: reported.carbs, sugar_g: reported.sugars, fiber_g: reported.fiber, protein_g: reported.protein,
+    salt_g: reported.sodium == null ? null : reported.sodium * 2.5 / 1000,
+    sodium_mg: reported.sodium ?? null
+  };
+  const nutrientKeys = Object.keys(database);
+  const n100 = Object.fromEntries(nutrientKeys.map((key) => [key, aiNutrients[key] != null ? aiNutrients[key] : (database[key] ?? null)]));
+  // Prefer a salt equivalent derived from the photographed label's sodium when
+  // the label does not state salt. Do not pair label sodium with stale OFF salt.
+  if (aiNutrients.salt_g == null && aiNutrients.sodium_mg != null) {
+    n100.salt_g = aiNutrients.sodium_mg * 2.5 / 1000;
+  }
   const score = computeScoreFrom100g(n100, offProduct);
   const allergens = analysis?.allergens || { contains: [], may_contain: [], source: 'unknown', confidence: 'low' };
   const allergy_alert = analysis?.allergy_alert || computeAllergyAlert(userAllergies, allergens);
@@ -424,7 +470,8 @@ export function buildAnalyzedProduct({ analysis, offProduct, image, fileName, la
     netWeight: offProduct?.netWeight || 'Per 100g',
     image: image || offProduct?.image || '',
     healthScore: score,
-    healthRating: offProduct?.healthRating || (score >= 75 ? 'Good' : score >= 50 ? 'Average' : 'Poor'),
+    healthScoreBasis: score == null ? '' : 'FoodLens estimate from energy, sugars, saturated fat, and salt per 100 g; fibre and protein can adjust the result. Not an official Nutri-Score.',
+    healthRating: score == null ? 'Unavailable' : score >= 75 ? 'Good' : score >= 50 ? 'Average' : 'Poor',
     nutriScore: offProduct?.nutriScore && offProduct.nutriScore !== '—' ? offProduct.nutriScore : '',
     trafficLight: buildTrafficLightFrom100g(n100),
     nutrients_per_100g: n100,

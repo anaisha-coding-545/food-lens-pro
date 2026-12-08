@@ -13,7 +13,8 @@ import AIAnalysisResults from './components/AIAnalysisResults';
 import SettingsPage from './components/SettingsPage';
 import SignupPage from './components/SignupPage';
 import RulesPage from './components/RulesPage';
-import { APP_LANGUAGES, localizeRenderedApp, TRANSLATION_WARNINGS } from './utils/uiTranslation';
+import { localizeRenderedApp, TRANSLATION_WARNINGS } from './utils/uiTranslation';
+import { useLanguage } from './context/LanguageContext';
 
 import { SAMPLE_PRODUCTS } from './data/sampleProducts';
 import {
@@ -23,6 +24,8 @@ import {
   computeAllergyAlert,
   detectBarcodeInImage,
   lookupBarcode,
+  matchProductResults,
+  searchFood,
 } from './utils/openFoodFacts';
 
 function readDietaryStorage() {
@@ -40,6 +43,7 @@ function readDietaryStorage() {
 }
 
 export default function App() {
+  const { language, setLanguage } = useLanguage();
   const [profile, setProfile] = useState(() => {
     try { return JSON.parse(localStorage.getItem('foodlens_profile') || 'null'); } catch { return null; }
   });
@@ -47,12 +51,6 @@ export default function App() {
     try { return localStorage.getItem('foodlens_onboarding_complete') === 'true' ? 'app' : 'signup'; } catch { return 'signup'; }
   });
   const [activeView, setActiveView] = useState('home'); // 'home' | 'results' | 'ai' | 'settings'
-  const [language, setLanguage] = useState(() => {
-    try {
-      const saved = localStorage.getItem('foodlens_language');
-      return APP_LANGUAGES.some((item) => item.id === saved) ? saved : 'en';
-    } catch { return 'en'; }
-  });
   const [translationError, setTranslationError] = useState('');
   const appRootRef = useRef(null);
   const [uploadedImage, setUploadedImage] = useState(null);
@@ -108,16 +106,17 @@ export default function App() {
   useEffect(() => localizeRenderedApp(appRootRef.current, language, setTranslationError), [language]);
 
   const handleChangeLanguage = (nextLanguage) => {
-    if (!APP_LANGUAGES.some((item) => item.id === nextLanguage)) return;
-    try { localStorage.setItem('foodlens_language', nextLanguage); } catch { /* Keep selection for this session. */ }
     setTranslationError('');
     setLanguage(nextLanguage);
-    if (activeView === 'ai' && selectedProduct) {
-      if (selectedProduct.barcode || selectedProduct.dataSource === 'Open Food Facts') {
-        handleBarcodeFound({ ...selectedProduct, rawAnalysis: null }, nextLanguage);
-      } else if (uploadedImage) {
-        resolveProductImage(uploadedImage, uploadedImageName, nextLanguage);
-      }
+    if (selectedProduct) {
+      const returnView = activeView;
+      const refresh = selectedProduct.barcode || selectedProduct.dataSource === 'Open Food Facts'
+        ? handleBarcodeFound({ ...selectedProduct, rawAnalysis: null }, nextLanguage)
+        : uploadedImage
+          ? resolveProductImage(uploadedImage, uploadedImageName, nextLanguage)
+          : null;
+      // Keep Settings open while refreshing the report language in the background.
+      if (refresh) void Promise.resolve(refresh).finally(() => setActiveView(returnView));
     }
   };
 
@@ -185,18 +184,34 @@ export default function App() {
       }
 
       const analysis = await analyzeProductWithApi({
-        ...(offProduct ? { offProduct } : { imageDataUrl: dataUrl }),
+        imageDataUrl: dataUrl,
+        ...(offProduct ? { offProduct } : {}),
         userAllergies,
         language: requestedLanguage
       });
 
       if (requestId !== analysisRequestId.current) return;
-      if (!analysis?.name || /could not be identified|unidentified food product|couldn't identify/i.test(analysis.name)) {
-        throw new Error('We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name.');
+      if (!analysis?.name) {
+        throw new Error('Product identification is uncertain. Try a clearer photo, scan the barcode, or search by name.');
+      }
+      // Search OFF using progressively broader identity queries, then reject weak keyword-only matches.
+      let offMatch = offProduct;
+      if (!offMatch && analysis.name) {
+        const queries = [...new Set([analysis.name, `${analysis.brand || ''} ${analysis.name || ''}`.trim(), `${analysis.brand || ''} ${analysis.variant || ''} ${analysis.product || ''}`.trim()].filter(Boolean))];
+        const candidates = [];
+        for (const query of queries) {
+          try { candidates.push(...await searchFood(query, undefined, requestedLanguage)); } catch { /* Continue with the next query. */ }
+          const best = matchProductResults(candidates, analysis);
+          if (best && best.confidence >= 0.72) { offMatch = { ...best.product, matchConfidence: best.confidence }; break; }
+        }
+        if (!offMatch) {
+          const best = matchProductResults(candidates, analysis);
+          if (best) offMatch = { ...best.product, matchConfidence: best.confidence };
+        }
       }
       const finalProduct = buildAnalyzedProduct({
         analysis,
-        offProduct,
+        offProduct: offMatch,
         image: dataUrl || offProduct?.image || '',
         fileName,
         language: requestedLanguage,
@@ -204,11 +219,25 @@ export default function App() {
       });
       setAiAnalysis(analysis);
       setSelectedProduct(finalProduct);
+      finalProduct.identificationConfidence = analysis.identification_confidence || 'medium';
+      const packageNutritionCount = Object.values(analysis.nutrients_per_100g || {}).filter((value) => value != null).length;
+      finalProduct.dataVerification = offMatch
+        ? (packageNutritionCount ? 'Open Food Facts + package label' : 'Open Food Facts')
+        : (packageNutritionCount ? 'Package image / OCR' : 'AI interpretation');
+      finalProduct.nutritionConflicts = analysis.nutrition_conflicts || [];
+      const verifiedNutritionCount = Object.values(offMatch?.reportedNutrition || {}).filter((value) => value != null).length;
+      finalProduct.analysisState = analysis.identified === false || analysis.identification_confidence === 'low'
+        ? 'identification_uncertain'
+        : offMatch && verifiedNutritionCount >= 3 ? 'verified_match' : 'identified_data_incomplete';
+      if (offMatch) {
+        finalProduct.dataSource = packageNutritionCount ? 'Open Food Facts + package label' : 'Open Food Facts';
+        finalProduct.sourceUrl = offMatch.sourceUrl;
+      }
       addToHistory(finalProduct);
       setActiveView('ai');
     } catch (error) {
       if (requestId !== analysisRequestId.current) return;
-      const friendlyError = 'We couldn\'t identify this product. Try a clearer photo, scan the barcode, or search by name.';
+      const friendlyError = error?.message || 'Product analysis failed. Check your connection and retry.';
       if (offProduct) {
         const fallbackProduct = buildFallbackProductFromOff(
           offProduct,
@@ -219,7 +248,7 @@ export default function App() {
         );
         setSelectedProduct(fallbackProduct);
         setAiAnalysis(fallbackProduct.rawAnalysis);
-        setAiAnalysisError(`${friendlyError} Showing Open Food Facts data.`);
+        setAiAnalysisError(`AI analysis failed: ${friendlyError} Showing available Open Food Facts data.`);
         addToHistory(fallbackProduct);
         setActiveView('ai');
       } else {

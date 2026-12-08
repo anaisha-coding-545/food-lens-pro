@@ -225,7 +225,7 @@ export default function AIAnalysisResults({
         </div>
       )}
 
-          {activeProduct?.healthScore != null && (
+          {activeProduct && (
         <>
           {/* Product Confirmation Bar */}
           <div className="rounded-2xl border border-stone-200 bg-white px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
@@ -264,6 +264,17 @@ export default function AIAnalysisResults({
           </div>
 
           {/* 1. Product Identification Card */}
+          {['identified_data_incomplete', 'identification_uncertain'].includes(activeProduct.analysisState) && (
+            <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+              <p className="font-bold">{activeProduct.analysisState === 'identification_uncertain' ? 'Product identification is uncertain.' : 'Product identified, but verified nutrition information is unavailable.'}</p>
+              <p className="mt-1 text-xs">Identification confidence: {activeProduct.identificationConfidence || 'unknown'}. {activeProduct.dataSource === 'Open Food Facts' ? 'The product matched, but its nutrition record is incomplete.' : 'No matching Open Food Facts record was verified.'} Check the package label or provide a clearer back label.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {onScanBarcode && <button onClick={onScanBarcode} className="rounded-lg bg-amber-900 px-3 py-2 text-xs font-bold text-white">Scan barcode</button>}
+                {onRejectProduct && <button onClick={() => onRejectProduct(activeProduct.name || '')} className="rounded-lg border border-amber-400 bg-white px-3 py-2 text-xs font-bold">Search manually</button>}
+                {onBack && <button onClick={onBack} className="rounded-lg border border-amber-400 bg-white px-3 py-2 text-xs font-bold">Upload another label photo</button>}
+              </div>
+            </div>
+          )}
           <div className="bg-white rounded-[32px] border border-stone-200/90 shadow-md p-6 sm:p-8">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-4 flex justify-center">
@@ -332,7 +343,7 @@ export default function AIAnalysisResults({
 
               <div className="lg:col-span-3 flex justify-center">
                 <div className="w-full max-w-xs">
-                  <HealthScoreGauge score={activeProduct.healthScore} rating={activeProduct.healthRating} />
+                  {activeProduct.healthScore != null ? <><HealthScoreGauge score={activeProduct.healthScore} rating={activeProduct.healthRating} /><p className="mt-2 text-center text-[11px] text-stone-500">{activeProduct.healthScoreBasis || 'FoodLens estimate; not an official Nutri-Score.'}</p></> : <p className="rounded-xl bg-stone-50 p-4 text-center text-sm text-stone-600">FoodLens score unavailable: not enough verified nutrition data.</p>}
                 </div>
               </div>
             </div>
@@ -349,6 +360,18 @@ export default function AIAnalysisResults({
           />
 
           {/* 3. Nutrients */}
+          <div className="rounded-2xl border border-stone-200 bg-white p-4 text-xs text-stone-700">
+            <p><strong>Product identification:</strong> {activeProduct.identificationConfidence || 'not reported'} confidence.</p>
+            <p className="mt-1"><strong>Nutrition data:</strong> {activeProduct.dataVerification || activeProduct.dataSource || 'Source not reported'}.</p>
+            {activeProduct.nutritionConflicts?.length > 0 && (
+              <div role="status" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950">
+                <p className="font-bold">Package label and Open Food Facts differ. The displayed value uses the package image when readable.</p>
+                <ul className="mt-1 list-inside list-disc">
+                  {activeProduct.nutritionConflicts.map((item) => <li key={item.nutrient}>{item.nutrient}: package {item.label_value} vs database {item.open_food_facts_value} {item.unit}</li>)}
+                </ul>
+              </div>
+            )}
+          </div>
           <NutritionFacts product={activeProduct} />
 
           {/* 4. Advantages & Disadvantages */}

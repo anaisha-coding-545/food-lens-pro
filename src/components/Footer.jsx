@@ -1,7 +1,10 @@
 import React from 'react';
-import { Apple, Heart, Shield, Sparkles, ExternalLink } from 'lucide-react';
+import { Apple, Heart } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+import { t } from '../utils/uiTranslation';
 
 export default function Footer({ onOpenHowItWorks, onOpenAbout, onResetToHome }) {
+  const { language } = useLanguage();
   return (
     <footer className="bg-stone-900 text-stone-300 pt-16 pb-12 border-t border-stone-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -20,26 +23,25 @@ export default function Footer({ onOpenHowItWorks, onOpenAbout, onResetToHome })
             </div>
             
             <p className="text-sm text-stone-400 max-w-md leading-relaxed">
-              Empowering consumers to look beyond catchy marketing claims on packaged foods. 
-              Understand nutritional advantages, flagged ingredients, and instant health scores at a glance.
+              {t('footer.aboutDescription', language)}
             </p>
 
             <div className="flex items-center gap-2 text-xs text-stone-400">
               <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse" />
-              <span>Know What You Eat • 100% Free Food Transparency</span>
+              <span>{t('footer.tagline', language)}</span>
             </div>
           </div>
 
           {/* Quick Links */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-100">Quick Links</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-100">{t('footer.quickLinks', language)}</h4>
             <ul className="space-y-2 text-sm text-stone-400">
               <li>
                 <button 
                   onClick={onResetToHome}
                   className="hover:text-brand-400 transition-colors"
                 >
-                  Home
+                  {t('nav.home', language)}
                 </button>
               </li>
               <li>
@@ -47,7 +49,7 @@ export default function Footer({ onOpenHowItWorks, onOpenAbout, onResetToHome })
                   onClick={onOpenHowItWorks}
                   className="hover:text-brand-400 transition-colors"
                 >
-                  How It Works
+                  {t('nav.howItWorks', language)}
                 </button>
               </li>
               <li>
@@ -55,7 +57,7 @@ export default function Footer({ onOpenHowItWorks, onOpenAbout, onResetToHome })
                   onClick={onOpenAbout}
                   className="hover:text-brand-400 transition-colors"
                 >
-                  About FoodLens
+                  {t('footer.aboutFoodLens', language)}
                 </button>
               </li>
               <li>
@@ -63,7 +65,7 @@ export default function Footer({ onOpenHowItWorks, onOpenAbout, onResetToHome })
                   onClick={onResetToHome}
                   className="hover:text-brand-400 transition-colors"
                 >
-                  Sample Demo Products
+                  {t('footer.sampleProducts', language)}
                 </button>
               </li>
             </ul>
@@ -71,14 +73,14 @@ export default function Footer({ onOpenHowItWorks, onOpenAbout, onResetToHome })
 
           {/* Categories analyzed */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-100">Categories Covered</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-100">{t('footer.categoriesCovered', language)}</h4>
             <ul className="space-y-2 text-sm text-stone-400">
-              <li>Packaged Snacks & Crisps</li>
-              <li>Biscuits, Cookies & Granola</li>
-              <li>Chocolates & Confectionery</li>
-              <li>Instant Noodles & Meals</li>
-              <li>Packaged Fruit Juices & Sodas</li>
-              <li>Dairy, Yogurts & Cereals</li>
+              <li>{t('footer.categorySnacks', language)}</li>
+              <li>{t('footer.categoryBiscuits', language)}</li>
+              <li>{t('footer.categoryChocolate', language)}</li>
+              <li>{t('footer.categoryMeals', language)}</li>
+              <li>{t('footer.categoryDrinks', language)}</li>
+              <li>{t('footer.categoryDairy', language)}</li>
             </ul>
           </div>
 
@@ -86,11 +88,11 @@ export default function Footer({ onOpenHowItWorks, onOpenAbout, onResetToHome })
 
         {/* Bottom bar */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-stone-400">
-          <p>© {new Date().getFullYear()} FoodLens – Smart Food Analyzer. All rights reserved.</p>
+          <p>{t('footer.copyright', language, { year: new Date().getFullYear() })}</p>
           <div className="flex items-center gap-1 text-stone-400">
-            <span>Built for healthier lifestyles with</span>
+            <span>{t('footer.madeForHealth', language)}</span>
             <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-            <span>and transparent food data</span>
+            <span>{t('footer.transparentData', language)}</span>
           </div>
         </div>
 

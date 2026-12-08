@@ -43,7 +43,7 @@ export default function NutritionFacts({ product }) {
   const rawFat = has100g ? parseNum(nutrients_per_100g.fat_g) : parseNum(nutrition.totalFat);
   const rawSatFat = has100g ? parseNum(nutrients_per_100g.saturated_fat_g) : parseNum(nutrition.saturatedFat);
   const rawSalt = has100g ? parseNum(nutrients_per_100g.salt_g) : null;
-  const rawSodium = !has100g ? parseNum(nutrition.sodium) : null;
+  const rawSodium = has100g ? parseNum(nutrients_per_100g.sodium_mg) : parseNum(nutrition.sodium);
 
   const scaled = (val, decimals = 1) => (val == null ? null : Number((val * multiplier).toFixed(decimals)));
 
@@ -131,6 +131,12 @@ export default function NutritionFacts({ product }) {
         ? (currentSalt != null && currentSalt > 1.5)
         : (currentSodium != null && currentSodium > 400) 
     },
+    ...(has100g ? [{
+      label: 'Sodium (label value)',
+      value: currentSodium != null ? `${currentSodium}mg` : 'N/A',
+      daily: dvText(currentSodium, 2300, null),
+      warn: false
+    }] : []),
   ];
 
   return (

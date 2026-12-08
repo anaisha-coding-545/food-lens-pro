@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Apple, Sparkles, HelpCircle, Info, Scan, Volume2, VolumeX, History, Barcode, Settings } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
+import { t } from '../utils/uiTranslation';
 
 export default function Navbar({ 
   onOpenHowItWorks, 
@@ -9,9 +11,9 @@ export default function Navbar({
   onOpenHistory,
   historyCount = 0,
   onOpenBarcode,
-  onOpenSettings,
-  language = 'en'
+  onOpenSettings
 }) {
+  const { language } = useLanguage();
   const [isReading, setIsReading] = useState(false);
 
   const toggleReadPage = () => {
@@ -39,7 +41,7 @@ export default function Navbar({
           <button 
             onClick={onResetToHome}
             className="flex items-center gap-2 sm:gap-3 min-w-0 group text-left focus:outline-none"
-            aria-label="FoodLens Home"
+            aria-label={t('nav.foodLensHome', language)}
           >
             <div className="w-9 h-9 sm:w-11 sm:h-11 flex-shrink-0 rounded-2xl bg-gradient-to-tr from-brand-700 via-brand-600 to-brand-400 p-0.5 shadow-md shadow-brand-600/20 group-hover:scale-105 transition-transform duration-200">
               <div className="w-full h-full bg-white rounded-[14px] flex items-center justify-center">
@@ -59,12 +61,12 @@ export default function Navbar({
                   v2.0 Pro
                 </span>
               </div>
-              <p className="text-xs text-stone-500 font-medium hidden sm:block">Smart Food Analyzer</p>
+              <p className="text-xs text-stone-500 font-medium hidden sm:block">{t('nav.smartAnalyzer', language)}</p>
             </div>
           </button>
 
           {/* Navigation Items */}
-          <nav className="flex items-center gap-0.5 sm:gap-2 flex-shrink-0">
+          <nav aria-label={t('nav.primary', language)} className="flex items-center gap-0.5 sm:gap-2 flex-shrink-0">
             <button
               onClick={onResetToHome}
               className={`hidden sm:inline-flex px-3 sm:px-4 py-2 rounded-xl text-sm font-semibold transition-all duration-150 ${
@@ -73,7 +75,7 @@ export default function Navbar({
                   : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
               }`}
             >
-              Home
+              {t('nav.home', language)}
             </button>
 
             <button
@@ -81,7 +83,7 @@ export default function Navbar({
               className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100 transition-all"
             >
               <HelpCircle className="w-4 h-4 text-brand-600" />
-              <span>How It Works</span>
+              <span>{t('nav.howItWorks', language)}</span>
             </button>
 
             <button
@@ -89,17 +91,17 @@ export default function Navbar({
               className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100 transition-all"
             >
               <Info className="w-4 h-4 text-brand-600" />
-              <span>About</span>
+              <span>{t('nav.about', language)}</span>
             </button>
 
             {/* History Drawer Trigger */}
             <button
               onClick={onOpenHistory}
               className="relative p-2 sm:px-3 sm:py-2 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-stone-100 text-sm font-semibold flex items-center gap-1.5 transition-all"
-              title="Recent Scans & History"
+              title={t('nav.recentHistory', language)}
             >
               <History className="w-4 h-4 text-stone-500" />
-              <span className="hidden sm:inline">History</span>
+              <span className="hidden sm:inline">{t('nav.history', language)}</span>
               {historyCount > 0 && (
                 <span className="w-5 h-5 rounded-full bg-brand-600 text-white text-[10px] font-extrabold flex items-center justify-center">
                   {historyCount}
@@ -110,14 +112,14 @@ export default function Navbar({
             <button
               onClick={onOpenSettings}
               className={`p-2 sm:px-3 sm:py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5 transition-all ${activeView === 'settings' ? 'bg-brand-100 text-brand-800' : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'}`}
-              title="Settings"
-              aria-label="Settings"
+              title={t('nav.settings', language)}
+              aria-label={t('nav.settings', language)}
             >
               <Settings className="w-4 h-4" />
-              <span className="hidden min-[430px]:inline xl:inline">Settings</span>
+              <span className="hidden min-[430px]:inline xl:inline">{t('nav.settings', language)}</span>
             </button>
 
-            <button onClick={toggleReadPage} className="hidden sm:inline-flex p-2 rounded-xl text-stone-500 hover:text-stone-800 hover:bg-stone-100 transition-colors" title={isReading ? 'Stop reading' : 'Read this page aloud'} aria-label={isReading ? 'Stop reading' : 'Read this page aloud'}>
+            <button onClick={toggleReadPage} className="hidden sm:inline-flex p-2 rounded-xl text-stone-500 hover:text-stone-800 hover:bg-stone-100 transition-colors" title={isReading ? t('nav.stopReading', language) : t('nav.readAloud', language)} aria-label={isReading ? t('nav.stopReading', language) : t('nav.readAloud', language)}>
               {isReading ? <VolumeX className="w-4 h-4 text-brand-700"/> : <Volume2 className="w-4 h-4 text-brand-600"/>}
             </button>
 
@@ -125,10 +127,10 @@ export default function Navbar({
             <button
               onClick={onOpenBarcode}
               className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-slate-800 font-semibold text-xs border border-stone-200 transition-colors"
-              title="Scan Barcode"
+              title={t('nav.scanBarcode', language)}
             >
               <Barcode className="w-4 h-4 text-brand-600" />
-              <span>Barcode</span>
+              <span>{t('nav.barcode', language)}</span>
             </button>
 
             {/* Primary CTA in Navbar */}
@@ -137,7 +139,7 @@ export default function Navbar({
               className="ml-0.5 sm:ml-2 inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 active:scale-95 text-white font-semibold text-[11px] sm:text-sm shadow-md shadow-brand-600/25 transition-all"
             >
               <Scan className="w-4 h-4" />
-              <span>Scan Food</span>
+              <span>{t('nav.scanFood', language)}</span>
             </button>
           </nav>
 

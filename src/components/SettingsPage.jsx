@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Globe2, Languages, Settings2, ShieldAlert, Trash2 } from 'lucide-react';
-import { APP_LANGUAGES } from '../utils/uiTranslation';
+import { APP_LANGUAGES, t } from '../utils/uiTranslation';
 import { CANONICAL_ALLERGENS } from '../utils/openFoodFacts';
 
 const copy = {
@@ -41,7 +41,7 @@ export default function SettingsPage({
         </header>
 
         <section className="rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:p-5 space-y-3">
-          <label htmlFor="app-language" className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><Globe2 className="w-4 h-4 text-brand-700"/>{text.language}</label>
+          <label htmlFor="app-language" className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><Globe2 className="w-4 h-4 text-brand-700"/>{t('settings.language', language)}</label>
           <div className="relative">
             <Languages className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-500 pointer-events-none"/>
             <select id="app-language" data-no-translate value={language} onChange={(event) => onChangeLanguage(event.target.value)} className="w-full min-h-12 appearance-none rounded-xl border border-stone-300 bg-white pl-10 pr-4 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500">

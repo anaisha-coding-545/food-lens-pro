@@ -12,6 +12,8 @@ import {
   Search
 } from 'lucide-react';
 import { soundFX } from '../utils/audio';
+import { useLanguage } from '../context/LanguageContext';
+import { t } from '../utils/uiTranslation';
 
 export default function HeroUpload({ 
   uploadedImage, 
@@ -23,6 +25,7 @@ export default function HeroUpload({
   onAnalyze,
   onSearchFood
 }) {
+  const { language } = useLanguage();
   const [isDragging, setIsDragging] = useState(false);
   const [foodSearch, setFoodSearch] = useState('');
   const fileInputRef = useRef(null);
@@ -59,14 +62,27 @@ export default function HeroUpload({
   };
 
   const processFile = async (file) => {
-    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
-      alert('Please choose a PNG, JPG, WEBP, or GIF image.');
+    if (!file || !file.size) {
+      alert('The selected file is empty. Choose a product photo.');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      alert('Choose an image smaller than 15 MB.');
+      return;
+    }
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      alert('Please choose a JPG, PNG, or WEBP image.');
       return;
     }
     soundFX.playClick();
     try {
       if (typeof createImageBitmap === 'function') {
         const bitmap = await createImageBitmap(file);
+        if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 80_000_000) {
+          bitmap.close?.();
+          alert('This image has invalid or unsupported dimensions. Choose a smaller photo.');
+          return;
+        }
         const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -99,31 +115,30 @@ export default function HeroUpload({
       <div className="text-center max-w-3xl mx-auto">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-50 border border-brand-200 text-brand-800 text-xs font-bold uppercase tracking-wider mb-5 shadow-sm">
           <Sparkles className="w-3.5 h-3.5 text-brand-600 animate-spin" />
-          <span>Smart Food Nutrition, Additive & Barcode Scanner</span>
+          <span>{t('home.eyebrow', language)}</span>
         </div>
 
         <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold text-slate-900 tracking-tight leading-[1.15]">
-          Know What You <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 via-emerald-600 to-teal-700">Eat!</span>
+          {t('home.heroPrefix', language)} <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-600 via-emerald-600 to-teal-700">{t('home.heroAccent', language)}</span>
         </h1>
 
         <p className="mt-4 text-lg sm:text-xl text-stone-600 font-normal leading-relaxed max-w-2xl mx-auto">
-          Discover whatâ€™s good and whatâ€™s not about your favourite food products. 
-          Uncover hidden sugars, sodium, unhealthy fats, and beneficial nutrients in seconds.
+          {t('home.heroDescription', language)}
         </p>
 
         {/* Value pills */}
         <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 mt-6 text-xs font-semibold text-stone-500">
           <span className="flex items-center gap-1.5">
             <CheckCircle className="w-4 h-4 text-brand-600" />
-            Plain-English Pros & Cons
+            {t('home.prosCons', language)}
           </span>
           <span className="flex items-center gap-1.5">
             <CheckCircle className="w-4 h-4 text-brand-600" />
-            0â€“100 Health Score & Nutri-Score
+            {t('home.scorePill', language)}
           </span>
           <span className="flex items-center gap-1.5">
             <CheckCircle className="w-4 h-4 text-brand-600" />
-            Barcode & Photo Scanner
+            {t('home.scannerPill', language)}
           </span>
         </div>
       </div>
@@ -160,10 +175,10 @@ export default function HeroUpload({
               </div>
 
               <h3 className="text-base sm:text-lg font-bold text-slate-900 mb-1">
-                Drop your food product photo here
+                {t('home.dropTitle', language)}
               </h3>
               <p className="text-xs sm:text-sm text-stone-500 mb-6 max-w-sm">
-                Drag & drop any packaged food, biscuit, cereal, or instant meal
+                {t('home.dropDescription', language)}
               </p>
 
               {/* Action Buttons: 3 Input Channels (File, Camera, Barcode) */}
@@ -176,7 +191,7 @@ export default function HeroUpload({
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-brand-600 hover:bg-brand-700 active:scale-95 text-white font-bold text-xs shadow-md shadow-brand-600/20 transition-all"
                 >
                   <FileImage className="w-4 h-4" />
-                  <span>Choose Image</span>
+                  <span>{t('home.chooseImage', language)}</span>
                 </button>
 
                 {/* Camera Button */}
@@ -186,7 +201,7 @@ export default function HeroUpload({
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-white hover:bg-stone-100 active:scale-95 text-slate-800 font-bold text-xs border border-stone-200 shadow-sm transition-all"
                 >
                   <Camera className="w-4 h-4 text-brand-600" />
-                  <span>Live Camera</span>
+                  <span>{t('home.liveCamera', language)}</span>
                 </button>
 
                 {/* Barcode Scanner Button */}
@@ -196,13 +211,13 @@ export default function HeroUpload({
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 active:scale-95 text-white font-bold text-xs shadow-md transition-all"
                 >
                   <Barcode className="w-4 h-4 text-brand-400" />
-                  <span>Scan Barcode</span>
+                  <span>{t('home.scanBarcode', language)}</span>
                 </button>
 
               </div>
 
               <div className="mt-5 text-[11px] text-stone-400 font-medium">
-                Supports JPG, PNG, WEBP, or Camera snapshots (up to 15MB)
+                {t('home.supportedImages', language)}
               </div>
             </div>
           ) : (
@@ -212,21 +227,21 @@ export default function HeroUpload({
               <div className="relative rounded-2xl overflow-hidden border border-stone-200 bg-stone-900 max-h-80 flex items-center justify-center shadow-inner">
                 <img
                   src={uploadedImage}
-                  alt="Product preview"
+                  alt={t('home.productPreview', language)}
                   className="w-full max-h-80 object-contain mx-auto"
                 />
 
                 {/* Overlay badge with product name */}
                 <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-md px-3 py-1 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 border border-white/10">
                   <span className="w-2 h-2 rounded-full bg-brand-400 animate-pulse" />
-                  <span className="truncate max-w-[200px]">{productName || 'Uploaded Food'}</span>
+                  <span className="truncate max-w-[200px]">{productName || t('home.uploadedFood', language)}</span>
                 </div>
 
                 {/* Remove button */}
                 <button
                   onClick={onRemoveImage}
                   className="absolute top-3 right-3 p-2 rounded-xl bg-black/70 hover:bg-rose-600 text-white backdrop-blur-md transition-colors"
-                  title="Remove image"
+                  title={t('home.removeImage', language)}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -241,7 +256,7 @@ export default function HeroUpload({
                   className="w-full sm:w-1/3 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-slate-800 font-bold text-sm transition-colors"
                 >
                   <RefreshCw className="w-4 h-4 text-stone-600" />
-                  <span>Replace Photo</span>
+                  <span>{t('home.replacePhoto', language)}</span>
                 </button>
 
                 {/* Prominent Analyze Button */}
@@ -251,7 +266,7 @@ export default function HeroUpload({
                   className="w-full sm:w-2/3 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 via-brand-500 to-teal-600 hover:from-brand-700 hover:to-teal-700 active:scale-95 text-white font-extrabold text-base shadow-lg shadow-brand-500/30 transition-all group"
                 >
                   <Sparkles className="w-5 h-5 group-hover:rotate-12 transition-transform" />
-                  <span>Analyze Food Now</span>
+                  <span>{t('home.scanFood', language)}</span>
                   <ArrowRight className="w-5 h-5 ml-1 group-hover:translate-x-1 transition-transform" />
                 </button>
               </div>
@@ -263,8 +278,8 @@ export default function HeroUpload({
       </div>
 
       <form onSubmit={(event) => { event.preventDefault(); if (foodSearch.trim()) onSearchFood?.(foodSearch.trim()); }} className="mx-auto flex w-full max-w-2xl flex-col gap-2 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm sm:flex-row">
-        <input value={foodSearch} onChange={(event) => setFoodSearch(event.target.value)} placeholder="Or search by food name, e.g. chocolate, chips, juice…" aria-label="Search for a food by name" className="min-h-12 min-w-0 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-4 text-base text-slate-900 placeholder:text-stone-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 sm:text-sm" />
-        <button type="submit" disabled={!foodSearch.trim()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-700 px-5 text-sm font-bold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"><Search className="h-4 w-4"/>Search food</button>
+        <input value={foodSearch} onChange={(event) => setFoodSearch(event.target.value)} placeholder={t('home.searchPlaceholder', language)} aria-label={t('home.searchFood', language)} className="min-h-12 min-w-0 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-4 text-base text-slate-900 placeholder:text-stone-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 sm:text-sm" />
+        <button type="submit" disabled={!foodSearch.trim()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-700 px-5 text-sm font-bold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"><Search className="h-4 w-4"/>{t('home.searchFood', language)}</button>
       </form>
 
     </section>
