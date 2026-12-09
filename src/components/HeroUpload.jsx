@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
   Upload, 
   Camera, 
@@ -14,6 +14,7 @@ import {
 import { soundFX } from '../utils/audio';
 import { useLanguage } from '../context/LanguageContext';
 import { t } from '../utils/uiTranslation';
+import FeaturedFoods from './FeaturedFoods';
 
 export default function HeroUpload({ 
   uploadedImage, 
@@ -281,6 +282,8 @@ export default function HeroUpload({
         <input value={foodSearch} onChange={(event) => setFoodSearch(event.target.value)} placeholder={t('home.searchPlaceholder', language)} aria-label={t('home.searchFood', language)} className="min-h-12 min-w-0 flex-1 rounded-xl border border-stone-200 bg-stone-50 px-4 text-base text-slate-900 placeholder:text-stone-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 sm:text-sm" />
         <button type="submit" disabled={!foodSearch.trim()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-700 px-5 text-sm font-bold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50"><Search className="h-4 w-4"/>{t('home.searchFood', language)}</button>
       </form>
+
+      <FeaturedFoods onSearchFood={onSearchFood} />
 
     </section>
   );
